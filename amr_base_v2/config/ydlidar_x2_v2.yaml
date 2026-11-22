@@ -1,0 +1,26 @@
+# AMR Rover V2 - YDLIDAR X2 settings (node name must stay ydlidar_ros2_driver_node)
+ydlidar_ros2_driver_node:
+  ros__parameters:
+    port: "/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1:1.0-port0"   # stable LiDAR USB socket
+    frame_id: laser_frame
+    ignore_array: ""
+    baudrate: 115200
+    lidar_type: 1                # triangulation
+    device_type: 0
+    isSingleChannel: true
+    intensity: false
+    intensity_bit: 0
+    sample_rate: 3
+    abnormal_check_count: 4
+    fixed_resolution: true
+    reversion: false             # if the map looks mirrored/rotated, toggle reversion / inverted
+    inverted: false
+    auto_reconnect: true
+    support_motor_dtr: true      # REQUIRED for full speed with the X2 adapter board (false = stuck at 3.5 Hz)
+    angle_max: 180.0
+    angle_min: -180.0
+    range_max: 8.0
+    range_min: 0.12
+    frequency: 10.0
+    invalid_range_is_inf: false
+    debug: false

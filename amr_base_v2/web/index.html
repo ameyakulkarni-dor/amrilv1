@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AMR Rover V2 - Mission Control</title>
+  <link rel="stylesheet" href="style.css?v=2.3">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand">
+        <span class="logo-icon">&#11044;</span>
+        <h1>AMR Rover <span class="badge-v2">V2</span></h1>
+      </div>
+
+      <div class="header-status">
+        <span id="mode-badge" class="badge badge-nav">NAVIGATION</span>
+        <span id="conn-badge" class="badge badge-online">CONNECTED</span>
+        <span id="nav-badge" class="badge badge-step">NAV: READY</span>
+        <span id="tof-badge" class="badge badge-tof hidden">&#9888; TOF STOP</span>
+      </div>
+
+      <!-- Always-Visible Big Emergency Stop -->
+      <button id="btn-global-stop" class="btn-stop" title="Emergency Stop (Stops all movement)">
+        &#9632; EMERGENCY STOP
+      </button>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- Left / Canvas Container -->
+      <div class="map-viewport-card">
+        <div class="map-toolbar">
+          <div class="tool-group">
+            <button id="btn-mode-nav" class="tool-btn active">Navigation</button>
+            <button id="btn-mode-map" class="tool-btn">Mapping</button>
+          </div>
+          <div class="tool-group">
+            <button id="btn-tool-navigate" class="tool-btn active" title="Tap & drag to send rover to pose">&#10132; Set Goal</button>
+            <button id="btn-tool-startpose" class="tool-btn" title="Tap & drag to set initial robot pose for AMCL">&#9873; Set Start</button>
+            <button id="btn-tool-area" class="tool-btn" title="Draw rectangle area on map">&#9634; Select Area</button>
+            <button id="btn-recenter" class="tool-btn" title="Recenter map on robot">&#8982; Robot</button>
+            <button id="btn-fit-map" class="tool-btn" title="Fit map to screen">&#x26F6; Fit Map</button>
+            <button id="btn-zoom-in" class="tool-btn" title="Zoom in">&#43;</button>
+            <button id="btn-zoom-out" class="tool-btn" title="Zoom out">&#8722;</button>
+          </div>
+        </div>
+
+        <div class="canvas-container" id="canvas-container">
+          <canvas id="mapCanvas"></canvas>
+
+          <!-- Floating Zoom & Fit Controls on Canvas -->
+          <div class="canvas-zoom-controls">
+            <button id="btn-float-zoom-in" class="float-zoom-btn" title="Zoom In">&#43;</button>
+            <button id="btn-float-zoom-out" class="float-zoom-btn" title="Zoom Out">&#8722;</button>
+            <button id="btn-float-fit" class="float-zoom-btn" title="Fit Map to View">&#x26F6;</button>
+            <button id="btn-float-recenter" class="float-zoom-btn" title="Center on Robot">&#8982;</button>
+          </div>
+          
+          <!-- On-canvas Area Action Prompt -->
+          <div id="area-prompt" class="area-prompt hidden">
+            <span>Area Selected (<span id="area-dims">--</span>)</span>
+            <div class="area-prompt-actions">
+              <button id="btn-area-freespot" class="btn btn-sm btn-primary">&#10024; Best Free Spot</button>
+              <button id="btn-area-loop" class="btn btn-sm btn-secondary">&#8635; Loop Perimeter</button>
+              <button id="btn-area-cancel" class="btn btn-sm btn-outline">&#10006; Cancel</button>
+            </div>
+          </div>
+
+          <!-- On-canvas Goal Drag HUD -->
+          <div id="goal-hud" class="goal-hud hidden">
+            <span id="goal-hud-text">Drag arrow to set heading, release to dispatch</span>
+          </div>
+
+          <div class="map-overlay-info">
+            <span id="overlay-coords">X: 0.00 m | Y: 0.00 m</span>
+            <span id="overlay-dist">Dist: --</span>
+          </div>
+        </div>
+
+        <!-- Telemetry Status Bar -->
+        <div class="status-ribbon">
+          <div class="ribbon-item">
+            <span class="label">Status:</span>
+            <span id="status-text" class="value">Ready</span>
+          </div>
+          <div class="ribbon-item">
+            <span class="label">Pose:</span>
+            <span id="pose-text" class="value">x=0.00, y=0.00, &theta;=0.0&deg;</span>
+          </div>
+          <div class="ribbon-item">
+            <span class="label">Distance Left:</span>
+            <span id="dist-text" class="value">0.00 m</span>
+          </div>
+          <div class="ribbon-item" id="fault-ribbon" style="display:none;">
+            <span class="label text-danger">Fault:</span>
+            <span id="fault-text" class="value text-danger">LATCHED</span>
+            <button id="btn-clear-fault" class="btn btn-xs btn-danger">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right / Side Control Panel -->
+      <aside class="sidebar-panel">
+        <!-- Mapping Controls Panel (visible in Mapping Mode) -->
+        <div id="panel-mapping" class="panel-section hidden">
+          <h2>Mapping & Manual Drive</h2>
+          <p class="section-hint">Hold drive buttons (dead-man timeout: 400ms, max 0.22 m/s).</p>
+          
+          <div class="dpad-container">
+            <div class="dpad-row">
+              <button class="dpad-btn" id="dpad-fwd" data-lin="0.22" data-ang="0.0">&#9650;<br>FWD</button>
+            </div>
+            <div class="dpad-row">
+              <button class="dpad-btn" id="dpad-left" data-lin="0.0" data-ang="0.7">&#9664;<br>LEFT</button>
+              <button class="dpad-btn dpad-stop" id="dpad-stop">&#9632;<br>STOP</button>
+              <button class="dpad-btn" id="dpad-right" data-lin="0.0" data-ang="-0.7">&#9654;<br>RIGHT</button>
+            </div>
+            <div class="dpad-row">
+              <button class="dpad-btn" id="dpad-rev" data-lin="-0.22" data-ang="0.0">&#9660;<br>REV</button>
+            </div>
+          </div>
+
+          <div class="save-map-box">
+            <h3>Save Map</h3>
+            <div class="input-inline">
+              <input type="text" id="input-map-name" placeholder="room" value="room">
+              <button id="btn-save-map" class="btn btn-primary">&#128190; Save Map</button>
+            </div>
+            <span id="save-map-feedback" class="feedback-text"></span>
+          </div>
+        </div>
+
+        <!-- Navigation & Places Panel (visible in Navigation Mode) -->
+        <div id="panel-navigation" class="panel-section">
+          <h2>Named Places</h2>
+          <p class="section-hint">Saved locations for map: <strong id="lbl-active-map">room</strong></p>
+
+          <div class="quick-nav-actions">
+            <button id="btn-go-home" class="btn btn-home">&#127968; Go to Home</button>
+          </div>
+
+          <div class="places-list" id="places-list">
+            <div class="empty-hint">No places saved yet. Add one below!</div>
+          </div>
+
+          <div class="add-place-box">
+            <h3>Save Current Robot Pose as Place</h3>
+            <div class="preset-places-row" style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-outline" onclick="document.getElementById('input-place-name').value='Teacher Desk 1'">+ Desk 1</button>
+              <button type="button" class="btn btn-xs btn-outline" onclick="document.getElementById('input-place-name').value='Teacher Desk 2'">+ Desk 2</button>
+              <button type="button" class="btn btn-xs btn-outline" onclick="document.getElementById('input-place-name').value='Staff Room Entrance'">+ Entrance</button>
+              <button type="button" class="btn btn-xs btn-outline" onclick="document.getElementById('input-place-name').value='Home Base'; document.getElementById('chk-is-home').checked=true;">+ Home</button>
+            </div>
+            <div class="input-stacked">
+              <input type="text" id="input-place-name" placeholder="e.g. Teacher Desk 1">
+              <label class="checkbox-label">
+                <input type="checkbox" id="chk-is-home"> Set as Default Home Station
+              </label>
+              <button id="btn-save-cur-place" class="btn btn-secondary">&#43; Save Place</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Delivery Mode Panel -->
+        <div class="panel-section delivery-section">
+          <h2>Delivery Workflow</h2>
+          <p class="section-hint">Send rover with files between staff room desks.</p>
+
+          <div id="delivery-setup" class="delivery-setup">
+            <div class="form-row">
+              <label for="select-station-a">Station A (Pickup):</label>
+              <select id="select-station-a" class="select-styled"></select>
+            </div>
+            <div class="form-row">
+              <label for="select-station-b">Station B (Dropoff):</label>
+              <select id="select-station-b" class="select-styled"></select>
+            </div>
+            <button id="btn-start-delivery" class="btn btn-success full-width">&#128666; Start Delivery</button>
+          </div>
+
+          <div id="delivery-active-card" class="delivery-active-card hidden">
+            <div class="delivery-status-header">
+              <span id="delivery-step-badge" class="badge badge-step">GOING TO A</span>
+              <span id="delivery-timer-text">Active</span>
+            </div>
+            <p id="delivery-status-msg" class="delivery-message">Navigating to Station A...</p>
+            
+            <button id="btn-confirm-pickup" class="btn btn-confirm-pickup hidden">
+              &#10004; Files Loaded: Send to Station B
+            </button>
+            <button id="btn-cancel-delivery" class="btn btn-xs btn-outline-danger">Cancel Delivery</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js?v=2.3"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# AMR Rover V2 - Base Driver Parameters
+# Numbers that have a decimal point here MUST keep it (ROS 2 rejects 1000 where 1000.0 is expected).
+base_driver_v2:
+  ros__parameters:
+    # Stable serial device path (find via: ls -l /dev/serial/by-path/)
+    # Typically /dev/ttyUSB1 when LiDAR is on /dev/ttyUSB0
+    port: /dev/ttyUSB1
+    baud: 115200
+
+    # Hardware Geometry (100 mm wheels x 40 mm wide)
+    wheel_diameter: 0.100      # 100 mm diameter (0.100 m)
+    track: 0.20                # metres between the wheel contact patches - MEASURE physical distance
+    ticks_per_rev: 1000.0      # encoder counts per wheel revolution -> tools/encoder_test_v2.py --revs 10
+    max_tps: 1600.0            # ticks/s at 100% duty (100 RPM Johnson motor under L298N load)
+    min_duty: 0.45             # 45% starting duty cycle to break gearbox friction through L298N
+
+    # Motor Drive Mode:
+    # true  = Direct robust feedforward duty (D,duty,duty) -> Eliminates stall lockouts & PID fighting
+    # false = Closed-loop speed PID on ESP32 (V,left_tps,right_tps)
+    open_loop: true
+
+    # Speed PID parameters sent to ESP32 firmware
+    kp: 0.8
+    ki: 2.0
+    kd: 0.0
+
+    # Encoder direction (+1 forward, -1 reverse if counts decrease on forward roll)
+    enc_sign_left: 1
+    enc_sign_right: 1
+
+    # Safety Watchdog & Publishing rate
+    cmd_timeout: 0.4           # 400 ms watchdog
+    send_hz: 20.0              # 20 Hz /cmd_vel processing and target dispatch
+
+    # Frames
+    odom_frame: odom
+    base_frame: base_link
+    publish_tf: true
