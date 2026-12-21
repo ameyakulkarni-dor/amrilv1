@@ -1,10 +1,13 @@
-# AMRIL V1 - Autonomous Mobile File Rover (V2 Architecture)
+# AMRIL V1.1 — Autonomous Mobile File Rover
 
+[![Version](https://img.shields.io/badge/Release-AMRIL_V1.1-0A84FF)](#)
 [![ROS 2](https://img.shields.io/badge/ROS_2-Humble_LTS-22314E?logo=ros&logoColor=white)](https://docs.ros.org/en/humble/)
 [![Platform](https://img.shields.io/badge/Platform-Raspberry_Pi_4_(8GB)-C51A4A?logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/)
 [![Microcontroller](https://img.shields.io/badge/Microcontroller-ESP32-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com/)
 [![Sensor](https://img.shields.io/badge/LiDAR-YDLIDAR_X2-0A84FF)](https://www.ydlidar.com/)
-[![Status](https://img.shields.io/badge/Status-Tested_%26_Operational-brightgreen)](#)
+[![Status](https://img.shields.io/badge/Status-Bench_%26_Sim_Verified-yellow)](#)
+
+> **Versioning Roadmap**: **V1.1** (current: L298N hardware + safety/security hardening) → **V1.2** (BTS7960 MOSFET motor driver upgrade) → **V2.0** (final field-deployable release). Internal ROS package/file names remain `amr_base_v2` for compatibility.
 
 An autonomous mobile robot designed for school staff rooms and offices to carry small payloads (file folders, documents, books) between teacher desks and stations.
 
@@ -21,10 +24,11 @@ Built on **ROS 2 Humble**, **Raspberry Pi 4**, **ESP32**, **L298N Dual H-Bridge*
 - **🗺️ Live Interactive SLAM & Costmap Visualizer**:
   - Live 2 Hz map rendering with robot pose, laser scans, and planned path overlay.
   - Interactive tap & drag to set navigation goals with heading arrows (`NavigateToPose`).
-- **🛑 Dedicated Safety & Watchdogs**:
-  - Always-visible Emergency Stop button with immediate motor cut-out.
-  - Dead-man joystick timeout (auto-stops within 350 ms of release).
-  - ESP32 hardware ToF obstacle sensor hook (`GPIO 23`) for proximity motor cutoff.
+- **🛑 Dedicated Safety & Security (V1.1 Hardened)**:
+  - Sequence-tracked Emergency Stop (cancels even in-flight goals accepted after STOP; always accessible without PIN).
+  - Dead-man joystick timeout (auto-stops within 350 ms of release) + 400 ms ESP32 serial watchdog.
+  - Sanitized `/api/save_map` paths, XSS-safe DOM rendering, optional `AMRIL_PIN` Wi-Fi control lock, and strict serial-port binding (`auto_scan_ports: false`).
+  - *Note*: `open_loop: true` (default for L298N) bypasses ESP32 closed-loop stall detection; `TOF_SENSOR_ENABLED` is `false` until a physical ToF sensor is wired to `GPIO 23`.
 - **📍 Per-Map Named Places & Return-Home**:
   - Save, manage, and label desk locations (e.g. *Teacher Desk 1*, *Principal Office*, *Print Station*).
   - One-click *Go to Home* docking button.

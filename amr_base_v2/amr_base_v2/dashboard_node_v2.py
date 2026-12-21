@@ -44,6 +44,7 @@ from amr_base_v2.place_store_v2 import (
     delete_place,
     get_home_place,
     load_places,
+    sanitize_map_name,
     save_place,
     yaw_to_quat,
 )
@@ -113,12 +114,14 @@ class DashboardNodeV2(Node):
         self.declare_parameter('maps_dir', DEFAULT_MAP_DIR)
         self.declare_parameter('max_manual_speed', 0.22)  # m/s safe manual drive speed limit
         self.declare_parameter('max_manual_yaw', 0.7)     # rad/s
+        self.declare_parameter('auth_pin', '')            # optional PIN (or AMRIL_PIN env var)
 
         self.web_port = int(self.get_parameter('port').value)
         self.current_map_name = str(self.get_parameter('map_name').value)
         self.maps_dir = os.path.expanduser(str(self.get_parameter('maps_dir').value))
         self.max_manual_speed = float(self.get_parameter('max_manual_speed').value)
         self.max_manual_yaw = float(self.get_parameter('max_manual_yaw').value)
+        self.auth_pin = str(self.get_parameter('auth_pin').value or os.environ.get('AMRIL_PIN', '')).strip()
 
         os.makedirs(self.maps_dir, exist_ok=True)
         self.lock = threading.Lock()
@@ -134,6 +137,7 @@ class DashboardNodeV2(Node):
         self.distance_remaining = 0.0
         self.goal_status_text = 'Ready'
         self.current_goal_handle = None
+        self.goal_seq = 0
         self.active_target_name = ''
         self.tof_triggered = False
         self.latched_fault = False
@@ -271,7 +275,8 @@ class DashboardNodeV2(Node):
 
     def set_manual_drive(self, lin, ang):
         with self.lock:
-            # If an autonomous goal was active, cancel it immediately so joystick takes full control
+            # Invalidate any in-flight or active autonomous goal immediately
+            self.goal_seq += 1
             if self.current_goal_handle is not None:
                 try:
                     self.current_goal_handle.cancel_goal_async()
@@ -291,11 +296,16 @@ class DashboardNodeV2(Node):
 
     def stop_all(self):
         with self.lock:
+            # Advance sequence first so any in-flight goal accepted later is auto-cancelled
+            self.goal_seq += 1
             self.manual_twist = Twist()
             self.cmd_vel_pub.publish(self.manual_twist)
             self.last_drive_cmd_time = 0.0
             if self.current_goal_handle is not None:
-                self.current_goal_handle.cancel_goal_async()
+                try:
+                    self.current_goal_handle.cancel_goal_async()
+                except Exception:
+                    pass
                 self.current_goal_handle = None
             self.latest_plan = []
             self.distance_remaining = 0.0
@@ -309,13 +319,17 @@ class DashboardNodeV2(Node):
     # Nav2 Navigation Execution
     # -------------------------------------------------------------
     def navigate_to(self, x, y, yaw=0.0, label=''):
-        # Cancel previous goal if currently navigating
-        if self.current_goal_handle is not None:
+        # Advance sequence & cancel any previous goal atomically
+        with self.lock:
+            self.goal_seq += 1
+            seq = self.goal_seq
+            prev_gh = self.current_goal_handle
+            self.current_goal_handle = None
+        if prev_gh is not None:
             try:
-                self.current_goal_handle.cancel_goal_async()
+                prev_gh.cancel_goal_async()
             except Exception:
                 pass
-            self.current_goal_handle = None
 
         if not self.nav_client.wait_for_server(timeout_sec=4.0):
             return False, 'Nav2 navigation server is not ready yet. Ensure launch was run with nav:=true or wait for initialization.'
@@ -338,34 +352,55 @@ class DashboardNodeV2(Node):
         goal_msg.pose.pose.orientation.w = qw
 
         with self.lock:
+            # If STOP or another goal arrived while waiting for server, abort before sending
+            if seq != self.goal_seq:
+                return False, 'Goal superseded or stopped'
             self.active_target_name = label or f'({x:.2f}, {y:.2f})'
             self.goal_status_text = f'Navigating to {self.active_target_name}...'
 
         send_future = self.nav_client.send_goal_async(
-            goal_msg, feedback_callback=self._nav_feedback_cb)
-        send_future.add_done_callback(self._nav_response_cb)
+            goal_msg, feedback_callback=lambda fb, s=seq: self._nav_feedback_cb(fb, s))
+        send_future.add_done_callback(lambda fut, s=seq: self._nav_response_cb(fut, s))
         return True, 'Goal sent to Nav2'
 
-    def _nav_feedback_cb(self, fb_msg):
+    def _nav_feedback_cb(self, fb_msg, seq):
         dist = getattr(fb_msg.feedback, 'distance_remaining', 0.0)
         with self.lock:
+            if seq != self.goal_seq:
+                return
             self.distance_remaining = round(dist, 2)
             self.goal_status_text = f'Going to {self.active_target_name}: {self.distance_remaining:.1f}m left'
 
-    def _nav_response_cb(self, future):
+    def _nav_response_cb(self, future, seq):
         gh = future.result()
         if not gh.accepted:
             with self.lock:
+                if seq != self.goal_seq:
+                    return
                 self.goal_status_text = f'Goal to {self.active_target_name} rejected by Nav2 (check obstacle/collision)'
                 self.latest_plan = []
             return
         with self.lock:
-            self.current_goal_handle = gh
-        gh.get_result_async().add_done_callback(self._nav_result_cb)
+            if seq != self.goal_seq:
+                # STOP or a newer goal happened before Nav2 accepted -> cancel immediately!
+                stale = True
+            else:
+                self.current_goal_handle = gh
+                stale = False
+        if stale:
+            try:
+                gh.cancel_goal_async()
+            except Exception:
+                pass
+            return
+        gh.get_result_async().add_done_callback(lambda fut, s=seq: self._nav_result_cb(fut, s))
 
-    def _nav_result_cb(self, future):
+    def _nav_result_cb(self, future, seq):
         status = future.result().status
         with self.lock:
+            # Ignore results from cancelled/superseded goals so they never erase a newer handle
+            if seq != self.goal_seq:
+                return
             self.current_goal_handle = None
             self.latest_plan = []
             if status == GoalStatus.STATUS_SUCCEEDED:
@@ -522,6 +557,13 @@ class DashboardNodeV2(Node):
                 except Exception:
                     data = {}
 
+                # Optional PIN check (always allow /api/stop without auth for emergency safety)
+                if node.auth_pin and parsed.path != '/api/stop':
+                    supplied = str(self.headers.get('X-AMRIL-Pin') or data.get('pin') or '').strip()
+                    if supplied != node.auth_pin:
+                        self.send_json({'success': False, 'message': 'Unauthorized: valid PIN required'}, status=401)
+                        return
+
                 if parsed.path == '/api/mode':
                     new_mode = data.get('mode', 'navigation')
                     with node.lock:
@@ -617,7 +659,14 @@ class DashboardNodeV2(Node):
                     self.send_json({'success': ok, 'message': msg, 'delivery': node.delivery_state})
 
                 elif parsed.path == '/api/save_map':
-                    name = data.get('name', 'room').strip() or 'room'
+                    raw_name = data.get('name', 'room')
+                    name = sanitize_map_name(raw_name if raw_name else 'room')
+                    if name is None:
+                        self.send_json(
+                            {'success': False, 'message': 'Invalid map name (use only letters, numbers, - or _)'},
+                            status=400,
+                        )
+                        return
                     full_path = os.path.join(node.maps_dir, name)
                     cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', full_path]
                     try:
@@ -633,9 +682,9 @@ class DashboardNodeV2(Node):
                 else:
                     self.send_error(404, 'Endpoint not found')
 
-            def send_json(self, payload):
+            def send_json(self, payload, status=200):
                 raw = json.dumps(payload).encode('utf-8')
-                self.send_response(200)
+                self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(raw)))
                 self.send_header('Access-Control-Allow-Origin', '*')

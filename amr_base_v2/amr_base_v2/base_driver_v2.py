@@ -34,6 +34,7 @@ class BaseDriverV2(Node):
         d('enc_sign_left', 1)
         d('enc_sign_right', 1)
         d('open_loop', True)
+        d('auto_scan_ports', False)
         d('cmd_timeout', 0.4)
         d('send_hz', 20.0)
         d('odom_frame', 'odom')
@@ -65,10 +66,15 @@ class BaseDriverV2(Node):
         self.tof_obstacle = False
         self.last_cfg = -1e9
 
-        candidate_ports = []
-        for p in [self.port, '/dev/ttyUSB1', '/dev/ttyUSB0', '/dev/ttyACM0', '/dev/ttyACM1']:
-            if p and p not in candidate_ports:
-                candidate_ports.append(p)
+        self.auto_scan_ports = bool(gp('auto_scan_ports'))
+        if self.auto_scan_ports:
+            candidate_ports = []
+            for p in [self.port, '/dev/ttyUSB1', '/dev/ttyUSB0', '/dev/ttyACM0', '/dev/ttyACM1']:
+                if p and p not in candidate_ports:
+                    candidate_ports.append(p)
+        else:
+            # Stay strictly on configured port so we never collide with YDLIDAR X2
+            candidate_ports = [self.port]
         self.candidate_ports = candidate_ports
         self.candidate_idx = 0
 

@@ -3,6 +3,21 @@ Pure Python, zero ROS dependency, works with PyYAML or standard Python fallback.
 """
 import math
 import os
+import re
+
+_SAFE_MAP_NAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+
+
+def sanitize_map_name(name):
+    """Validate map name to prevent path traversal outside ~/maps.
+    Returns the stripped safe name or None if invalid.
+    """
+    if not isinstance(name, str):
+        return None
+    cleaned = name.strip()
+    if not cleaned or not _SAFE_MAP_NAME_RE.fullmatch(cleaned):
+        return None
+    return cleaned
 
 try:
     import yaml

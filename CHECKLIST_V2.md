@@ -1,27 +1,22 @@
-# AMR Rover V2 - Hardware Testing & Verification Checklist
+# AMRIL V1.1 — Hardware Testing & Verification Checklist
 
-This checklist clearly delineates what has been **verified by automated tests / simulation** versus what is **untested on physical hardware** and must be verified on the physical robot.
+This checklist clearly delineates what has been **verified by automated offline tests** versus what has been **verified on physical robot hardware** (L298N build).
 
 ---
 
 ## 1. Current Testing Status Matrix
 
-| Subsystem / Feature | Offline / PC Status | Physical Robot Hardware Status |
+| Subsystem / Feature | Offline / Automated Test Status | Physical Robot Hardware Status |
 | :--- | :---: | :---: |
-| **YDLIDAR X2 USB & Scan** | Verified (`/scan` at ~11.5 Hz in RViz) | **TESTED & VERIFIED** (from V1) |
-| **L298N Motor Bench Test** | Verified open-loop spin | **TESTED & VERIFIED** (from V1) |
-| **ESP32 V2 Firmware Logic** | Passed (`tools/selftest_base_v2.py`) | **UNTESTED ON HARDWARE** |
-| **Quadrature Encoders (Johnson Motors)** | Simulated at 50 Hz | **UNTESTED ON HARDWARE** |
-| **100mm Wheels Odometry Integration** | Passed analytic straight, arc, spin tests | **UNTESTED ON HARDWARE** |
-| **ToF Hardware Proximity Cutoff Hook** | Logic tested (`GPIO23` cut simulation) | **UNTESTED ON HARDWARE** |
-| **SLAM Toolbox Online Mapping** | Config verified against Humble schema | **UNTESTED ON HARDWARE** |
-| **Web Mission Control UI (Phone/Laptop)** | API & Canvas verified (`selftest_web_v2.py`) | **UNTESTED ON HARDWARE** |
-| **Map Saving via Web UI** | Command pipeline verified | **UNTESTED ON HARDWARE** |
-| **Nav2 Autonomous Navigation & Overrides**| Parameter tree merge verified | **UNTESTED ON HARDWARE** |
-| **AMCL Localisation & Start Pose** | `/initialpose` dispatch verified | **UNTESTED ON HARDWARE** |
-| **Per-Map Named Places & Home** | Passed YAML load/save/delete tests | **UNTESTED ON HARDWARE** |
-| **Area Best Free Spot & Perimeter Loop** | Algorithm verified on synthetic grids | **UNTESTED ON HARDWARE** |
-| **Delivery Workflow State Machine** | Tested state transitions (`IDLE` to `COMPLETE`)| **UNTESTED ON HARDWARE** |
+| **YDLIDAR X2 USB & Scan** | Verified (`/scan` at ~11.5 Hz) | **TESTED ON HARDWARE** |
+| **L298N Motor Open-Loop Spin** | Verified (`calibrate_motors_v2.py`) | **TESTED ON HARDWARE** |
+| **ESP32 Firmware Serial & Watchdog** | Passed (`tools/selftest_base_v2.py`, 14/14) | **TESTED ON HARDWARE** (bench & mapping) |
+| **Quadrature Encoders (Johnson Motors)** | Simulated at 50 Hz | **BENCH TESTED** (`encoder_test_v2.py`) |
+| **SLAM Toolbox Online Mapping** | Config verified against Humble schema | **TESTED ON HARDWARE** (live map updates) |
+| **Web Mission Control UI & Safety APIs** | Passed (`tools/selftest_web_v2.py`, HTTP + STOP race + delivery) | **PARTIALLY TESTED** (dashboard live; full delivery run pending) |
+| **ToF Hardware Proximity Cutoff Hook** | Logic tested (`TOF_SENSOR_ENABLED = false`) | **NOT WIRED YET** (reserved for `GPIO 23`) |
+| **Closed-Loop PID Stall Protection** | Active only when `open_loop: false` | **DEFERRED TO V1.2** (BTS7960 upgrade) |
+| **Full Autonomous Desk-to-Desk Delivery** | State machine verified offline | **PENDING FINAL FIELD RUN** |
 
 ---
 

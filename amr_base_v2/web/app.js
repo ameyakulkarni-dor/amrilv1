@@ -560,15 +560,19 @@ function centerOnRobot() {
 // -----------------------------------------------------------------
 function renderPlacesList() {
   if (!placesList) return;
-  placesList.innerHTML = '';
+  placesList.textContent = '';
   const entries = Object.entries(state.places);
   if (entries.length === 0) {
-    placesList.innerHTML = `
-      <div class="empty-hint">
-        No places saved yet for <strong>${state.activeMapName}</strong>.<br>
-        Save your first place below or click on the map!
-      </div>
-    `;
+    const hint = document.createElement('div');
+    hint.className = 'empty-hint';
+    hint.appendChild(document.createTextNode('No places saved yet for '));
+    const strongMap = document.createElement('strong');
+    strongMap.textContent = String(state.activeMapName || '');
+    hint.appendChild(strongMap);
+    hint.appendChild(document.createTextNode('.'));
+    hint.appendChild(document.createElement('br'));
+    hint.appendChild(document.createTextNode('Save your first place below or click on the map!'));
+    placesList.appendChild(hint);
     return;
   }
 
@@ -578,10 +582,21 @@ function renderPlacesList() {
 
     const info = document.createElement('div');
     info.className = 'place-info';
-    info.innerHTML = `
-      <span class="place-name">${p.is_home ? '&#127968; ' : ''}<strong>${name}</strong></span>
-      <span class="place-coords">(${p.x.toFixed(2)}, ${p.y.toFixed(2)})</span>
-    `;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'place-name';
+    if (p.is_home) {
+      nameSpan.appendChild(document.createTextNode('\u{1F3E0} '));
+    }
+    const strongName = document.createElement('strong');
+    strongName.textContent = name;
+    nameSpan.appendChild(strongName);
+
+    const coordsSpan = document.createElement('span');
+    coordsSpan.className = 'place-coords';
+    coordsSpan.textContent = `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`;
+
+    info.appendChild(nameSpan);
+    info.appendChild(coordsSpan);
 
     const actions = document.createElement('div');
     actions.className = 'place-actions';

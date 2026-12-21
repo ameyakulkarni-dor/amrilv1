@@ -15,9 +15,12 @@ base_driver_v2:
     min_duty: 0.45             # 45% starting duty cycle to break gearbox friction through L298N
 
     # Motor Drive Mode:
-    # true  = Direct robust feedforward duty (D,duty,duty) -> Eliminates stall lockouts & PID fighting
-    # false = Closed-loop speed PID on ESP32 (V,left_tps,right_tps)
+    # true  = Direct feedforward duty (D,duty,duty) for L298N -> NOTE: bypasses ESP32 closed-loop stall detection
+    # false = Closed-loop speed PID on ESP32 (V,left_tps,right_tps) -> enables stall fault protection
     open_loop: true
+
+    # Keep false so the driver never hops onto the YDLIDAR X2 serial port
+    auto_scan_ports: false
 
     # Speed PID parameters sent to ESP32 firmware
     kp: 0.8
