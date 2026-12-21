@@ -115,173 +115,224 @@ for good in ('room', 'staffroom_1', 'floor-2A'):
 for bad in ('../etc/passwd', '/tmp/hack', 'a/b', 'a\\b', 'room 1', '', '   ', '..'):
     check(f'sanitize_map_name rejects {bad!r}', sanitize_map_name(bad) is None)
 
-# 7. Goal sequence & delivery state machine tests (STOP race + stale result guard)
-class _FakeHandle:
-    def __init__(self, gid):
-        self.gid = gid
-        self.accepted = True
-        self.canceled = False
-        self.result_cb = None
-
-    def cancel_goal_async(self):
-        self.canceled = True
-
-    def get_result_async(self):
-        class _Fut:
-            def add_done_callback(_, cb):
-                self.result_cb = cb
-        return _Fut()
-
-
-class _FakeFuture:
-    def __init__(self, res):
-        self._res = res
-
-    def result(self):
-        return self._res
-
-
-class _MockNavState:
-    """Mirrors DashboardNodeV2 goal_seq and delivery state machine without ROS."""
-    def __init__(self):
-        self.goal_seq = 0
-        self.current_goal_handle = None
-        self.delivery_state = {'active': False, 'step': 'IDLE', 'station_a': '', 'station_b': ''}
-
-    def send_goal(self):
-        self.goal_seq += 1
-        seq = self.goal_seq
-        if self.current_goal_handle is not None:
-            self.current_goal_handle.cancel_goal_async()
-            self.current_goal_handle = None
-        return seq
-
-    def stop_all(self):
-        self.goal_seq += 1
-        if self.current_goal_handle is not None:
-            self.current_goal_handle.cancel_goal_async()
-            self.current_goal_handle = None
-        if self.delivery_state['active']:
-            self.delivery_state['active'] = False
-            self.delivery_state['step'] = 'IDLE'
-
-    def on_response(self, gh, seq):
-        if not gh.accepted:
-            return
-        if seq != self.goal_seq:
-            gh.cancel_goal_async()
-            return
-        self.current_goal_handle = gh
-        gh.get_result_async().add_done_callback(lambda fut, s=seq: self.on_result(fut, s))
-
-    def on_result(self, fut, seq):
-        if seq != self.goal_seq:
-            return
-        self.current_goal_handle = None
-        if fut.result().status == 'SUCCEEDED' and self.delivery_state['active']:
-            if self.delivery_state['step'] == 'GOING_A':
-                self.delivery_state['step'] = 'WAITING_A'
-            elif self.delivery_state['step'] == 'GOING_B':
-                self.delivery_state['step'] = 'COMPLETE'
-
-
-st = _MockNavState()
-# Case A: STOP pressed BEFORE Nav2 accepts -> newly accepted goal must be canceled immediately
-seq1 = st.send_goal()
-st.stop_all()
-gh1 = _FakeHandle(1)
-st.on_response(gh1, seq1)
-check('STOP before accept cancels late handle', gh1.canceled and st.current_goal_handle is None)
-
-# Case B: Goal 2 supersedes Goal 1 -> Goal 1 stale result must NOT erase Goal 2 handle
-seq_a = st.send_goal()
-gh_a = _FakeHandle('A')
-st.on_response(gh_a, seq_a)
-seq_b = st.send_goal()
-gh_b = _FakeHandle('B')
-st.on_response(gh_b, seq_b)
-st.on_result(_FakeFuture(type('R', (), {'status': 'CANCELED'})()), seq_a)
-check('stale goal result preserves new handle', gh_a.canceled and st.current_goal_handle is gh_b)
-
-# Case C: Delivery state machine IDLE -> GOING_A -> WAITING_A -> GOING_B -> COMPLETE
-st2 = _MockNavState()
-st2.delivery_state = {'active': True, 'step': 'GOING_A', 'station_a': 'Desk 1', 'station_b': 'Desk 2'}
-s_a = st2.send_goal()
-gh_da = _FakeHandle('DA')
-st2.on_response(gh_da, s_a)
-gh_da.result_cb(_FakeFuture(type('R', (), {'status': 'SUCCEEDED'})()))
-check('delivery transitions GOING_A -> WAITING_A', st2.delivery_state['step'] == 'WAITING_A')
-st2.delivery_state['step'] = 'GOING_B'
-s_b = st2.send_goal()
-gh_db = _FakeHandle('DB')
-st2.on_response(gh_db, s_b)
-gh_db.result_cb(_FakeFuture(type('R', (), {'status': 'SUCCEEDED'})()))
-check('delivery transitions GOING_B -> COMPLETE', st2.delivery_state['step'] == 'COMPLETE')
-
-# 8. Real HTTP endpoint check (PIN auth + /api/stop bypass + /api/save_map sanitization)
+# 7 & 8. Real DashboardNodeV2 tests (ROS stubbed if absent -> tests REAL class & REAL HTTP handler!)
 import http.client
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import types
 
+if 'rclpy' not in sys.modules:
+    def _mod(name, **attrs):
+        m = types.ModuleType(name)
+        for k, v in attrs.items():
+            setattr(m, k, v)
+        sys.modules[name] = m
+        return m
 
-class _MiniAPI(BaseHTTPRequestHandler):
-    auth_pin = '4321'
+    class _FakeParam:
+        def __init__(self, v):
+            self.value = v
 
-    def log_message(self, *args):
-        pass
+    class _FakeLogger:
+        def info(self, *a, **k): pass
+        def warn(self, *a, **k): pass
+        def error(self, *a, **k): pass
 
-    def _send(self, code, payload):
-        raw = json.dumps(payload).encode('utf-8')
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json')
-        self.send_header('Content-Length', str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+    class _FakePub:
+        def __init__(self):
+            self.msgs = []
+        def publish(self, m):
+            self.msgs.append(m)
 
-    def do_POST(self):
-        n = int(self.headers.get('Content-Length', 0))
-        data = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
-        if self.auth_pin and self.path != '/api/stop':
-            if (self.headers.get('X-AMRIL-Pin') or data.get('pin') or '') != self.auth_pin:
-                self._send(401, {'success': False})
-                return
-        if self.path == '/api/stop':
-            self._send(200, {'success': True})
-        elif self.path == '/api/save_map':
-            clean = sanitize_map_name(data.get('name', ''))
-            self._send(200 if clean else 400, {'success': bool(clean), 'name': clean})
-        else:
-            self._send(404, {'success': False})
+    class _FakeClient:
+        def service_is_ready(self):
+            return False
+        def call_async(self, req):
+            pass
 
+    class _FakeNode:
+        def __init__(self, name):
+            self._params = {}
+        def declare_parameter(self, k, v):
+            self._params[k] = v
+        def get_parameter(self, k):
+            return _FakeParam(self._params[k])
+        def create_subscription(self, *a, **k): pass
+        def create_publisher(self, *a, **k): return _FakePub()
+        def create_client(self, *a, **k): return _FakeClient()
+        def create_timer(self, *a, **k): pass
+        def get_logger(self): return _FakeLogger()
+        def get_clock(self):
+            return types.SimpleNamespace(now=lambda: types.SimpleNamespace(to_msg=lambda: 0))
 
-srv = ThreadingHTTPServer(('127.0.0.1', 0), _MiniAPI)
-port = srv.server_address[1]
-t = threading.Thread(target=srv.serve_forever, daemon=True)
-t.start()
-try:
-    def _post(path, body, pin=None):
-        headers = {'Content-Type': 'application/json'}
-        if pin:
-            headers['X-AMRIL-Pin'] = pin
-        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
-        conn.request('POST', path, body=json.dumps(body).encode(), headers=headers)
-        resp = conn.getresponse()
-        raw = resp.read().decode()
-        conn.close()
-        return resp.status, json.loads(raw)
+    class _FakeGoalHandle:
+        def __init__(self, accepted=True):
+            self.accepted = accepted
+            self.canceled = False
+            self._result_cbs = []
+        def cancel_goal_async(self):
+            self.canceled = True
+        def get_result_async(self):
+            gh = self
+            class _RFut:
+                def add_done_callback(self, cb):
+                    gh._result_cbs.append(cb)
+            return _RFut()
+        def complete(self, status):
+            fut = types.SimpleNamespace(result=lambda: types.SimpleNamespace(status=status))
+            for cb in list(self._result_cbs):
+                cb(fut)
 
-    code_stop, _ = _post('/api/stop', {})
-    check('HTTP /api/stop allowed without PIN', code_stop == 200)
-    code_unauth, _ = _post('/api/save_map', {'name': 'room'})
-    check('HTTP /api/save_map rejects missing PIN (401)', code_unauth == 401)
-    code_trav, _ = _post('/api/save_map', {'name': '../../etc/x'}, pin='4321')
-    check('HTTP /api/save_map blocks path traversal (400)', code_trav == 400)
-    code_ok, res_ok = _post('/api/save_map', {'name': 'staffroom_v1'}, pin='4321')
-    check('HTTP /api/save_map accepts safe name (200)', code_ok == 200 and res_ok.get('name') == 'staffroom_v1')
-finally:
-    srv.shutdown()
-    srv.server_close()
+    class _FakeSendFuture:
+        def __init__(self):
+            self._cbs = []
+        def add_done_callback(self, cb):
+            self._cbs.append(cb)
+        def resolve(self, gh):
+            fut = types.SimpleNamespace(result=lambda: gh)
+            for cb in list(self._cbs):
+                cb(fut)
+
+    class _FakeActionClient:
+        def __init__(self, node, action_type, name):
+            self.sent = []
+        def wait_for_server(self, timeout_sec=1.0):
+            return True
+        def server_is_ready(self):
+            return True
+        def send_goal_async(self, goal_msg, feedback_callback=None):
+            sf = _FakeSendFuture()
+            self.sent.append((goal_msg, feedback_callback, sf))
+            return sf
+
+    class _GoalStatus:
+        STATUS_SUCCEEDED = 4
+        STATUS_CANCELED = 5
+        STATUS_ABORTED = 6
+
+    class _Pose:
+        def __init__(self):
+            self.position = types.SimpleNamespace(x=0.0, y=0.0, z=0.0)
+            self.orientation = types.SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0)
+
+    class _PoseStamped:
+        def __init__(self):
+            self.header = types.SimpleNamespace(frame_id='', stamp=0)
+            self.pose = _Pose()
+
+    class _NavGoal:
+        def __init__(self):
+            self.pose = _PoseStamped()
+
+    class _Twist:
+        def __init__(self):
+            self.linear = types.SimpleNamespace(x=0.0, y=0.0, z=0.0)
+            self.angular = types.SimpleNamespace(x=0.0, y=0.0, z=0.0)
+
+    _mod('rclpy')
+    _mod('rclpy.node', Node=_FakeNode)
+    _mod('rclpy.action', ActionClient=_FakeActionClient)
+    _mod('rclpy.time', Time=lambda: types.SimpleNamespace(to_msg=lambda: 0))
+    _mod('action_msgs')
+    _mod('action_msgs.msg', GoalStatus=_GoalStatus)
+    _mod('ament_index_python')
+    _mod('ament_index_python.packages', get_package_share_directory=lambda pkg: os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+    _mod('geometry_msgs')
+    _mod('geometry_msgs.msg', PoseStamped=_PoseStamped, PoseWithCovarianceStamped=_PoseStamped, Quaternion=object, Twist=_Twist)
+    _mod('nav_msgs')
+    _mod('nav_msgs.msg', OccupancyGrid=object, Odometry=object, Path=object)
+    _mod('nav2_msgs')
+    _mod('nav2_msgs.action', NavigateToPose=types.SimpleNamespace(Goal=_NavGoal))
+    _mod('std_msgs')
+    _mod('std_msgs.msg', Bool=object)
+    _mod('std_srvs')
+    _mod('std_srvs.srv', Trigger=types.SimpleNamespace(Request=lambda: None))
+
+from amr_base_v2.dashboard_node_v2 import DashboardNodeV2  # noqa: E402
+from action_msgs.msg import GoalStatus  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp_maps:
+    os.environ['AMRIL_PIN'] = '4321'
+    # Patch port=0 and maps_dir=tmp_maps via subclass only for test config
+    class _TestDashboard(DashboardNodeV2):
+        def declare_parameter(self, k, v):
+            if k == 'port':
+                v = 0
+            elif k == 'maps_dir':
+                v = tmp_maps
+            super().declare_parameter(k, v)
+
+    node = _TestDashboard()
+    try:
+        # Case A: STOP pressed BEFORE Nav2 accepts -> late accepted handle is canceled immediately
+        ok, _ = node.navigate_to(1.0, 2.0, 0.0, label='Goal1')
+        check('real DashboardNodeV2 navigate_to sent goal', ok and len(node.nav_client.sent) == 1)
+        node.stop_all()
+        gh1 = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh1)
+        check('real STOP before accept cancels late handle', gh1.canceled and node.current_goal_handle is None)
+
+        # Case B: Switching Goal A -> Goal B: stale Goal A result must NOT erase Goal B handle
+        node.navigate_to(1.0, 0.0, 0.0, label='GoalA')
+        gh_a = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh_a)
+        node.navigate_to(2.0, 0.0, 0.0, label='GoalB')
+        gh_b = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh_b)
+        gh_a.complete(GoalStatus.STATUS_CANCELED)
+        check('real stale result preserves new GoalB handle', gh_a.canceled and node.current_goal_handle is gh_b)
+
+        # Case C: Real delivery state machine + manual override MUST cancel delivery
+        save_place('Desk 1', 1.0, 1.0, 0.0, is_home=True, map_name=node.current_map_name, base_dir=tmp_maps)
+        save_place('Desk 2', 2.0, 2.0, 0.0, is_home=False, map_name=node.current_map_name, base_dir=tmp_maps)
+        save_place('Desk 3', 3.0, 0.0, 0.0, is_home=False, map_name=node.current_map_name, base_dir=tmp_maps)
+
+        ok_d, _ = node.start_delivery('Desk 1', 'Desk 2')
+        check('real start_delivery enters GOING_A', ok_d and node.delivery_state['step'] == 'GOING_A')
+        # User interrupts with a manual Go to Desk 3 -> delivery must cancel so arrival at Desk 3 does NOT advance delivery!
+        node.navigate_to(3.0, 0.0, 0.0, label='Desk 3')
+        gh_manual = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh_manual)
+        gh_manual.complete(GoalStatus.STATUS_SUCCEEDED)
+        check('manual Go cancels active delivery (no false Station A arrival)',
+              node.delivery_state['active'] is False and node.delivery_state['step'] == 'IDLE')
+
+        # Normal full delivery: GOING_A -> WAITING_A -> GOING_B -> COMPLETE
+        node.start_delivery('Desk 1', 'Desk 2')
+        gh_a2 = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh_a2)
+        gh_a2.complete(GoalStatus.STATUS_SUCCEEDED)
+        check('real delivery transitions GOING_A -> WAITING_A', node.delivery_state['step'] == 'WAITING_A')
+        ok_c, _ = node.confirm_delivery_pickup()
+        check('real confirm_delivery_pickup enters GOING_B', ok_c and node.delivery_state['step'] == 'GOING_B')
+        gh_b2 = _FakeGoalHandle(accepted=True)
+        node.nav_client.sent[-1][2].resolve(gh_b2)
+        gh_b2.complete(GoalStatus.STATUS_SUCCEEDED)
+        check('real delivery transitions GOING_B -> COMPLETE', node.delivery_state['step'] == 'COMPLETE')
+
+        # Case D: Real HTTP requests against DashboardNodeV2's live DashboardHandler
+        def _post(path, body, pin=None):
+            headers = {'Content-Type': 'application/json'}
+            if pin:
+                headers['X-AMRIL-Pin'] = pin
+            conn = http.client.HTTPConnection('127.0.0.1', node.web_port, timeout=3)
+            conn.request('POST', path, body=json.dumps(body).encode(), headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode()
+            conn.close()
+            return resp.status, json.loads(raw)
+
+        code_stop, _ = _post('/api/stop', {})
+        check('real HTTP /api/stop allowed without PIN (200)', code_stop == 200)
+        code_unauth, _ = _post('/api/mode', {'mode': 'mapping'})
+        check('real HTTP /api/mode rejects missing PIN (401)', code_unauth == 401)
+        code_mode, res_mode = _post('/api/mode', {'mode': 'mapping'}, pin='4321')
+        check('real HTTP /api/mode accepts valid PIN (200)', code_mode == 200 and res_mode.get('mode') == 'mapping')
+        code_trav, _ = _post('/api/save_map', {'name': '../../etc/x'}, pin='4321')
+        check('real HTTP /api/save_map blocks path traversal (400)', code_trav == 400)
+    finally:
+        node.httpd.shutdown()
+        node.httpd.server_close()
+        os.environ.pop('AMRIL_PIN', None)
 
 print('\nAMRIL V1.1 WEB, SAFETY & PLACES SELFTEST:', 'PASSED' if ok_all else 'FAILED')
 sys.exit(0 if ok_all else 1)

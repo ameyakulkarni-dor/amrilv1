@@ -173,15 +173,43 @@ function worldToScreen(wx, wy) {
 }
 
 // -----------------------------------------------------------------
-// Network API Calls
+// Network API Calls (with optional X-AMRIL-Pin auth)
 // -----------------------------------------------------------------
-async function apiPost(endpoint, data = {}) {
+function getStoredPin() {
   try {
+    return sessionStorage.getItem('amril_pin') || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function setStoredPin(pin) {
+  try {
+    if (pin) sessionStorage.setItem('amril_pin', pin);
+    else sessionStorage.removeItem('amril_pin');
+  } catch (_) {}
+}
+
+async function apiPost(endpoint, data = {}, _retried = false) {
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    const pin = getStoredPin();
+    if (pin) {
+      headers['X-AMRIL-Pin'] = pin;
+    }
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(data)
     });
+    if (res.status === 401 && !_retried) {
+      const entered = window.prompt('AMRIL control PIN required:');
+      if (entered && entered.trim()) {
+        setStoredPin(entered.trim());
+        return apiPost(endpoint, data, true);
+      }
+      setStoredPin('');
+    }
     return await res.json();
   } catch (err) {
     console.warn(`API POST ${endpoint} failed:`, err);

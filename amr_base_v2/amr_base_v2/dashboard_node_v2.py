@@ -285,6 +285,10 @@ class DashboardNodeV2(Node):
                 self.current_goal_handle = None
                 self.latest_plan = []
                 self.goal_status_text = 'Manual drive (joystick)'
+            if self.delivery_state['active']:
+                self.delivery_state['active'] = False
+                self.delivery_state['step'] = 'IDLE'
+                self.delivery_state['message'] = 'Delivery cancelled by manual drive'
 
             # Enforce safety speed limits
             lin_clamped = max(-self.max_manual_speed, min(self.max_manual_speed, float(lin)))
@@ -318,13 +322,17 @@ class DashboardNodeV2(Node):
     # -------------------------------------------------------------
     # Nav2 Navigation Execution
     # -------------------------------------------------------------
-    def navigate_to(self, x, y, yaw=0.0, label=''):
+    def navigate_to(self, x, y, yaw=0.0, label='', for_delivery=False):
         # Advance sequence & cancel any previous goal atomically
         with self.lock:
             self.goal_seq += 1
             seq = self.goal_seq
             prev_gh = self.current_goal_handle
             self.current_goal_handle = None
+            if not for_delivery and self.delivery_state['active']:
+                self.delivery_state['active'] = False
+                self.delivery_state['step'] = 'IDLE'
+                self.delivery_state['message'] = 'Delivery cancelled by manual navigation'
         if prev_gh is not None:
             try:
                 prev_gh.cancel_goal_async()
@@ -430,7 +438,9 @@ class DashboardNodeV2(Node):
                 'message': f'Driving to Station A: {station_a}',
             }
         pa = places[station_a]
-        ok, msg = self.navigate_to(pa['x'], pa['y'], pa.get('yaw', 0.0), label=f'Station A ({station_a})')
+        ok, msg = self.navigate_to(
+            pa['x'], pa['y'], pa.get('yaw', 0.0), label=f'Station A ({station_a})', for_delivery=True
+        )
         return ok, msg
 
     def _handle_delivery_arrival(self):
@@ -454,7 +464,9 @@ class DashboardNodeV2(Node):
         if st_b not in places:
             return False, f'Station B {st_b} not found'
         pb = places[st_b]
-        return self.navigate_to(pb['x'], pb['y'], pb.get('yaw', 0.0), label=f'Station B ({st_b})')
+        return self.navigate_to(
+            pb['x'], pb['y'], pb.get('yaw', 0.0), label=f'Station B ({st_b})', for_delivery=True
+        )
 
     # -------------------------------------------------------------
     # Area Rectangle Navigation
@@ -691,11 +703,10 @@ class DashboardNodeV2(Node):
                 self.end_headers()
                 self.wfile.write(raw)
 
-        def run_server():
-            server = ThreadingHTTPServer(('0.0.0.0', self.web_port), DashboardHandler)
-            server.serve_forever()
+        self.httpd = ThreadingHTTPServer(('0.0.0.0', self.web_port), DashboardHandler)
+        self.web_port = self.httpd.server_address[1]
 
-        t = threading.Thread(target=run_server, daemon=True)
+        t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         t.start()
 
     def get_full_status(self):
