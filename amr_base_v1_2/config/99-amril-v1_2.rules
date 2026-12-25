@@ -1,0 +1,24 @@
+# AMRIL V1.2 — Persistent udev symlinks for ESP32 and YDLIDAR X2 on Raspberry Pi 4
+#
+# Install on Raspberry Pi:
+#   sudo cp config/99-amril-v1_2.rules /etc/udev/rules.d/99-amril-v1_2.rules
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   ls -l /dev/amril_esp32 /dev/amril_lidar
+#
+# Check your exact USB attributes with:
+#   udevadm info -a -n /dev/ttyUSB0 | grep -E "idVendor|idProduct|serial|KERNELS"
+#   udevadm info -a -n /dev/ttyUSB1 | grep -E "idVendor|idProduct|serial|KERNELS"
+#
+# ---- Option A: Match by USB-UART chip Vendor/Product ID (when ESP32 and LiDAR use different chips) ----
+# Example: YDLIDAR X2 uses Silicon Labs CP2102 (10c4:ea60) and ESP32 DevKit uses CH340 (1a86:7523):
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0666", GROUP:="dialout", SYMLINK+="amril_esp32"
+
+# ---- Option B: Match by Raspberry Pi 4 physical USB socket (recommended when BOTH use CP2102 10c4:ea60) ----
+# Replace KERNELS=="1-1.1" / "1-1.2" with your actual port IDs from `udevadm info -a -n /dev/ttyUSB*`:
+#   1-1.1 = Pi 4 top USB 3.0/2.0 port (YDLIDAR X2)
+#   1-1.2 = Pi 4 adjacent USB port (ESP32)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", KERNELS=="1-1.1", MODE:="0666", GROUP:="dialout", SYMLINK+="amril_lidar"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", KERNELS=="1-1.2", MODE:="0666", GROUP:="dialout", SYMLINK+="amril_esp32"
+
+# Note: Even without udev rules installed, base_driver_v1_2 safely auto-discovers
+# the ESP32 across /dev/ttyUSB* and /dev/ttyACM* using read-only telemetry verification.

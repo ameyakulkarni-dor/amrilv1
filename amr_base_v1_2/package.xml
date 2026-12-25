@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>amr_base_v1_2</name>
+  <version>1.2.0</version>
+  <description>AMRIL V1.2: Reliable Web Mission Control, handshake-safe ESP32/L298N base driver with hardware E-STOP, tuned LiDAR SLAM and Nav2 autonomous navigation</description>
+  <maintainer email="rover@example.com">rover</maintainer>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>nav2_msgs</depend>
+  <depend>action_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>tf2_ros</depend>
+
+  <exec_depend>python3-serial</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>ydlidar_ros2_driver</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

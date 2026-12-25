@@ -1,0 +1,28 @@
+# AMRIL V1.2 - YDLIDAR X2 settings (node name must stay ydlidar_ros2_driver_node)
+ydlidar_ros2_driver_node:
+  ros__parameters:
+    # Persistent udev symlink (config/99-amril-v1_2.rules); overridden by lidar_v1_2.launch.py
+    # if lidar_port:=auto falls back to by-path or /dev/ttyUSB0.
+    port: "/dev/amril_lidar"
+    frame_id: laser_frame
+    ignore_array: ""
+    baudrate: 115200
+    lidar_type: 1                # triangulation
+    device_type: 0
+    isSingleChannel: true
+    intensity: false
+    intensity_bit: 0
+    sample_rate: 3               # YDLIDAR X2 is 3 kHz
+    abnormal_check_count: 4
+    fixed_resolution: true
+    reversion: false             # if map looks mirrored/rotated, toggle reversion / inverted
+    inverted: false
+    auto_reconnect: true
+    support_motor_dtr: true      # REQUIRED for full speed with X2 adapter board
+    angle_max: 180.0
+    angle_min: -180.0
+    range_max: 8.0
+    range_min: 0.15
+    frequency: 7.0               # Matches physical X2 5-8 Hz rate (avoids 10 Hz timing jitter)
+    invalid_range_is_inf: false
+    debug: false

@@ -1,0 +1,19 @@
+[Unit]
+Description=AMRIL V1.2 Autonomous Mobile File Rover (ROS 2 + Web PWA)
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=amril
+Group=amril
+EnvironmentFile=-/etc/default/amril-v1_2
+WorkingDirectory=/home/amril/ws
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash && source /home/amril/ws/install/setup.bash && exec ros2 launch amr_base_v1_2 ${AMRIL_LAUNCH_FILE:-mapping_v1_2.launch.py} port:=${AMRIL_PORT:-8080}'
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
