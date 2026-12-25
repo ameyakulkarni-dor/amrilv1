@@ -1,0 +1,17 @@
+[Unit]
+Description=AMRIL V1.2 Captive Portal HTTP Server (Port 80)
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/default/amril-v1_2
+ExecStart=/usr/bin/python3 /usr/local/bin/amril-captive-portal.py --port 80
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

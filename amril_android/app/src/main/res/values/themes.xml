@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AMRIL" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/amril_bg_dark</item>
+        <item name="android:statusBarColor">@color/amril_bg_dark</item>
+        <item name="android:navigationBarColor">@color/amril_bg_dark</item>
+        <item name="colorPrimary">@color/amril_accent</item>
+        <item name="colorPrimaryDark">@color/amril_bg_dark</item>
+        <item name="colorAccent">@color/amril_accent</item>
+    </style>
+</resources>

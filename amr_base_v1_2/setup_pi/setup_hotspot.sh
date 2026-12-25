@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# AMRIL V1.2 — Configure Raspberry Pi 4 as a Dedicated Wi-Fi Hotspot (AP Mode)
-# Broadcasts SSID "AMRIL-Bot" at fixed IP 10.42.0.1 with automatic DHCP & boot autostart.
+# AMRIL V1.2 — Configure Raspberry Pi 4 as a Standalone Wi-Fi Access Point + Captive Portal
+# Broadcasts SSID "AMRIL-Bot" at fixed IP 10.42.0.1/24 with automatic DHCP,
+# captive-portal DNS redirect, and boot autostart.
 #
 # Usage (on Raspberry Pi 4, Ubuntu 22.04):
 #   chmod +x setup_hotspot.sh
@@ -15,6 +16,9 @@ PASS="${PASS:-amril1234}"
 CON_NAME="amril-hotspot"
 IFACE="${IFACE:-wlan0}"
 STATIC_IP="10.42.0.1/24"
+AP_IP="${STATIC_IP%%/*}"
+DNSMASQ_DIR="/etc/NetworkManager/dnsmasq-shared.d"
+CAPTIVE_DNS_CONF="${DNSMASQ_DIR}/amril-captive.conf"
 
 if [ "${EUID:-$(id -u)}" -ne 0 ]; then
   echo "Please run with sudo: sudo $0"
@@ -26,17 +30,27 @@ if [ "${#PASS}" -lt 8 ]; then
   exit 1
 fi
 
-echo "=== Installing NetworkManager, dnsmasq-base & avahi-daemon ==="
+echo "=== 1. Installing NetworkManager, dnsmasq-base & avahi-daemon ==="
 apt-get update -qq
 apt-get install -y network-manager dnsmasq-base avahi-daemon
 
 systemctl enable --now NetworkManager
 systemctl enable --now avahi-daemon
 
+echo "=== 2. Configuring Captive Portal DNS ($CAPTIVE_DNS_CONF) ==="
+mkdir -p "$DNSMASQ_DIR"
+cat <<EOF > "$CAPTIVE_DNS_CONF"
+# AMRIL V1.2 Captive Portal & Local Domain DNS Configuration
+# Resolves amril.bot and all unmatched domains to the Raspberry Pi AP IP
+# so Android, iOS, and Windows immediately trigger the captive portal sheet.
+address=/amril.bot/${AP_IP}
+address=/#/${AP_IP}
+EOF
+
 # Remove any existing amril-hotspot profile so this script is idempotent
 nmcli connection delete "$CON_NAME" 2>/dev/null || true
 
-echo "=== Creating persistent Wi-Fi Access Point: $SSID ($STATIC_IP) ==="
+echo "=== 3. Creating persistent Wi-Fi Access Point: $SSID ($STATIC_IP) ==="
 nmcli connection add \
   type wifi \
   ifname "$IFACE" \
@@ -55,12 +69,18 @@ nmcli connection modify "$CON_NAME" \
   wifi-sec.key-mgmt wpa-psk \
   wifi-sec.psk "$PASS"
 
-echo "=== Bringing up $SSID hotspot ==="
+echo "=== 4. Bringing up $SSID hotspot ==="
 nmcli connection up "$CON_NAME"
 
 echo ""
-echo "SUCCESS! AMRIL Hotspot is active."
-echo "  Wi-Fi SSID : $SSID"
-echo "  Password   : $PASS"
-echo "  Bot App URL: http://10.42.0.1:8080  (or http://amril.local:8080)"
-echo "  SSH on AP  : ssh amril@10.42.0.1"
+echo "SUCCESS! AMRIL Standalone Access Point & Captive Portal DNS are active."
+echo "  Wi-Fi SSID     : $SSID"
+echo "  Password       : $PASS"
+echo "  Static AP IP   : $STATIC_IP"
+echo "  Captive DNS    : $CAPTIVE_DNS_CONF"
+echo "  Captive Portal : http://${AP_IP}/  (or http://amril.bot/)"
+echo "  Web Dashboard  : http://${AP_IP}:8080  (or http://amril.bot:8080)"
+echo "  Android App URI: amril://open"
+echo "  SSH on AP      : ssh amril@${AP_IP}"
+echo ""
+echo "Next step: run 'sudo ./install_autostart.sh' to enable amril-v1_2 and amril-captive at boot."

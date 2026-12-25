@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- LiDAR radar sweep wedge -->
+    <path
+        android:fillColor="#3338BDF8"
+        android:pathData="M54,54 L54,24 A30,30 0 0,1 80,39 Z" />
+
+    <!-- Outer cyan LiDAR ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z" />
+
+    <!-- Inner emerald scan ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:pathData="M54,36 A18,18 0 1,0 54,72 A18,18 0 1,0 54,36 Z" />
+
+    <!-- Radar beam ray -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L76,41" />
+
+    <!-- Rover directional chevron at center -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,43 L62,62 L54,58 L46,62 Z" />
+
+    <!-- Detected obstacle / waypoint ping dot -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M67,33 A3.2,3.2 0 1,0 67,39.4 A3.2,3.2 0 1,0 67,33 Z" />
+</vector>
