@@ -58,7 +58,21 @@ const state = {
   manualDriveTimer: null,
   stopping: false,
   stopGuardTimer: null,
-  toastTimer: null
+  toastTimer: null,
+
+  ble: {
+    open: false,
+    step: 1,
+    scanning: false,
+    connected: false,
+    connectingAddress: '',
+    connectedName: '',
+    autoConnectArmed: true,
+    devices: [],
+    networks: [],
+    selectedSsid: '',
+    lastResult: null
+  }
 };
 
 // DOM References
@@ -145,12 +159,26 @@ function displayHostLabel(url) {
 }
 
 function loadSettings() {
+  let initialUrl = '';
   try {
-    const savedHost = localStorage.getItem(STORAGE_HOST_KEY);
-    state.baseUrl = savedHost ? normalizeBaseUrl(savedHost) : DEFAULT_BOT_HOST;
-  } catch (_) {
-    state.baseUrl = DEFAULT_BOT_HOST;
+    if (window.AndroidBridge && typeof window.AndroidBridge.getSavedBotUrl === 'function') {
+      const nativeUrl = window.AndroidBridge.getSavedBotUrl();
+      if (nativeUrl && String(nativeUrl).trim()) {
+        initialUrl = String(nativeUrl).trim();
+      }
+    }
+  } catch (_) {}
+
+  if (!initialUrl) {
+    try {
+      const savedHost = localStorage.getItem(STORAGE_HOST_KEY);
+      if (savedHost && savedHost.trim()) {
+        initialUrl = savedHost.trim();
+      }
+    } catch (_) {}
   }
+
+  state.baseUrl = initialUrl ? normalizeBaseUrl(initialUrl) : DEFAULT_BOT_HOST;
   updateHostUI();
 
   const pinInput = $('input-pin');
@@ -164,6 +192,11 @@ function saveBaseUrl(rawHost) {
   state.baseUrl = normalized;
   try {
     localStorage.setItem(STORAGE_HOST_KEY, normalized);
+  } catch (_) {}
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setBotBaseUrl === 'function') {
+      window.AndroidBridge.setBotBaseUrl(normalized);
+    }
   } catch (_) {}
 
   state.mapVersion = 0;
@@ -456,6 +489,7 @@ async function pollStatus() {
   const tofPill = $('tof-pill');
   const faultPill = $('btn-fault-pill');
   const navPill = $('nav-ready-pill');
+  const offlineBanner = $('offline-banner');
 
   if (!data) {
     state.connected = false;
@@ -464,6 +498,7 @@ async function pollStatus() {
       connBadge.classList.add('conn-offline');
     }
     if (connLabel) connLabel.textContent = 'OFFLINE';
+    if (offlineBanner) offlineBanner.classList.remove('hidden');
     return;
   }
 
@@ -473,6 +508,7 @@ async function pollStatus() {
     connBadge.classList.add('conn-online');
   }
   if (connLabel) connLabel.textContent = 'ONLINE';
+  if (offlineBanner) offlineBanner.classList.add('hidden');
 
   state.pose = data.pose || state.pose;
   state.status = data.goal_status || 'Ready';
@@ -1152,6 +1188,621 @@ function setupControls() {
       showToast(val ? 'Control PIN saved' : 'Control PIN cleared');
     });
   }
+
+  setupBleProvisioningUI();
+}
+
+// -----------------------------------------------------------------
+// Bluetooth (BLE) Wi-Fi Provisioning UI & Native Event Bridge
+// -----------------------------------------------------------------
+function hasBleBridge() {
+  return !!(window.AndroidBridge && typeof window.AndroidBridge.bleScanBot === 'function');
+}
+
+function setBleError(msg) {
+  const box = $('ble-error-box');
+  if (!box) return;
+  if (msg) {
+    box.textContent = String(msg);
+    box.classList.remove('hidden');
+  } else {
+    box.textContent = '';
+    box.classList.add('hidden');
+  }
+}
+
+function setBleStep(stepNum) {
+  state.ble.step = stepNum;
+  const p1 = $('ble-step-1');
+  const p2 = $('ble-step-2');
+  const p3 = $('ble-step-3');
+  if (p1) p1.classList.toggle('hidden', stepNum !== 1);
+  if (p2) p2.classList.toggle('hidden', stepNum !== 2);
+  if (p3) p3.classList.toggle('hidden', stepNum !== 3);
+
+  document.querySelectorAll('#ble-steps .ble-step').forEach((el) => {
+    const n = parseInt(el.dataset.bleStep || '1', 10);
+    el.classList.toggle('active', n === stepNum);
+    el.classList.toggle('done', n < stepNum);
+  });
+}
+
+function updateBleScanButton() {
+  const lbl = $('btn-ble-scan-label');
+  const statusLine = $('ble-scan-status');
+  if (lbl) {
+    lbl.textContent = state.ble.scanning
+      ? 'Stop Bluetooth Scan'
+      : 'Scan for AMRIL-Setup (Bluetooth)';
+  }
+  if (statusLine) {
+    statusLine.classList.toggle('hidden', !state.ble.scanning);
+    if (state.ble.scanning) {
+      statusLine.textContent = state.ble.connectingAddress
+        ? 'Connecting to AMRIL-Setup...'
+        : 'Scanning for AMRIL-Setup...';
+    }
+  }
+}
+
+function openBleModal() {
+  const modal = $('ble-modal');
+  if (!modal) return;
+  vibrateDevice(15);
+  state.ble.open = true;
+  setBleError('');
+  modal.classList.remove('hidden');
+
+  if (state.ble.connected) {
+    setBleStep(2);
+    requestBleWifiAndStatus();
+  } else {
+    state.ble.devices = [];
+    state.ble.connectingAddress = '';
+    state.ble.autoConnectArmed = true;
+    renderBleDevices();
+    setBleStep(1);
+    updateBleScanButton();
+  }
+}
+
+function closeBleModal() {
+  const modal = $('ble-modal');
+  if (modal) modal.classList.add('hidden');
+  state.ble.open = false;
+  try {
+    if (state.ble.scanning && window.AndroidBridge && typeof window.AndroidBridge.bleStopScan === 'function') {
+      window.AndroidBridge.bleStopScan();
+    }
+  } catch (_) {}
+  state.ble.scanning = false;
+  updateBleScanButton();
+}
+
+function startBleScan() {
+  setBleError('');
+  if (!hasBleBridge()) {
+    setBleError('Bluetooth setup requires the AMRIL Android App.');
+    return;
+  }
+  if (state.ble.scanning) {
+    try {
+      window.AndroidBridge.bleStopScan();
+    } catch (_) {}
+    state.ble.scanning = false;
+    updateBleScanButton();
+    return;
+  }
+
+  state.ble.devices = [];
+  state.ble.connectingAddress = '';
+  state.ble.autoConnectArmed = true;
+  renderBleDevices();
+  try {
+    window.AndroidBridge.bleScanBot();
+  } catch (err) {
+    setBleError((err && err.message) || 'Failed to start Bluetooth scan');
+  }
+}
+
+function connectBleDevice(address) {
+  if (!address || !hasBleBridge()) return;
+  setBleError('');
+  state.ble.connectingAddress = address;
+  state.ble.autoConnectArmed = false;
+  try {
+    if (state.ble.scanning && typeof window.AndroidBridge.bleStopScan === 'function') {
+      window.AndroidBridge.bleStopScan();
+    }
+    window.AndroidBridge.bleConnect(address);
+  } catch (err) {
+    setBleError((err && err.message) || 'Bluetooth connect failed');
+  }
+  renderBleDevices();
+  updateBleScanButton();
+}
+
+function requestBleWifiAndStatus() {
+  if (!hasBleBridge()) return;
+  const list = $('ble-wifi-list');
+  if (list && state.ble.networks.length === 0) {
+    list.textContent = '';
+    const loading = document.createElement('div');
+    loading.className = 'empty-state';
+    loading.textContent = 'Scanning Wi-Fi on Raspberry Pi...';
+    list.appendChild(loading);
+  }
+  try {
+    window.AndroidBridge.bleRequestStatus();
+    window.AndroidBridge.bleScanWifi();
+  } catch (_) {}
+}
+
+function renderBleDevices() {
+  const list = $('ble-device-list');
+  if (!list) return;
+  list.textContent = '';
+
+  if (!state.ble.devices.length) {
+    if (!state.ble.scanning) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Tap scan above to discover nearby AMRIL-Setup bots.';
+      list.appendChild(empty);
+    }
+    return;
+  }
+
+  state.ble.devices.forEach((dev) => {
+    const row = document.createElement('div');
+    row.className = 'list-item';
+
+    const info = document.createElement('div');
+    info.className = 'list-item-info';
+
+    const title = document.createElement('span');
+    title.className = 'list-item-title';
+    title.textContent = dev.name || 'AMRIL-Setup';
+
+    const sub = document.createElement('span');
+    sub.className = 'list-item-sub';
+    const rssiTxt = typeof dev.rssi === 'number' ? ` \u00b7 ${dev.rssi} dBm` : '';
+    sub.textContent = `${dev.address || ''}${rssiTxt}`;
+
+    info.appendChild(title);
+    info.appendChild(sub);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-row-action btn-row-go';
+    btn.textContent = state.ble.connectingAddress === dev.address ? 'Pairing...' : 'Connect';
+    btn.disabled = state.ble.connectingAddress === dev.address;
+    btn.addEventListener('click', () => connectBleDevice(dev.address));
+
+    row.appendChild(info);
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+}
+
+function createSignalBars(signalPct) {
+  const wrap = document.createElement('span');
+  wrap.className = 'sig-bars';
+  const pct = Math.max(0, Math.min(100, Number(signalPct) || 0));
+  const activeBars = pct >= 75 ? 4 : pct >= 50 ? 3 : pct >= 25 ? 2 : 1;
+  const heights = [4, 7, 10, 14];
+  heights.forEach((h, idx) => {
+    const bar = document.createElement('span');
+    bar.className = 'sig-bar' + (idx < activeBars ? ' on' : '');
+    bar.style.height = `${h}px`;
+    wrap.appendChild(bar);
+  });
+  return wrap;
+}
+
+function renderBleWifiList() {
+  const list = $('ble-wifi-list');
+  if (!list) return;
+  list.textContent = '';
+
+  if (!state.ble.networks || state.ble.networks.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'No Wi-Fi networks reported yet. Enter SSID manually below or tap Rescan.';
+    list.appendChild(empty);
+    return;
+  }
+
+  state.ble.networks.forEach((net) => {
+    const ssid = String(net.ssid || '').trim();
+    if (!ssid) return;
+    const sec = String(net.sec || '').trim();
+    const isSecured = sec !== '' && sec !== '--' && sec.toUpperCase() !== 'NONE' && sec.toUpperCase() !== 'OPEN';
+    const signal = typeof net.signal === 'number' ? net.signal : 0;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ble-wifi-item' + (state.ble.selectedSsid === ssid ? ' selected' : '');
+
+    const left = document.createElement('div');
+    left.className = 'ble-wifi-left';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'ble-wifi-ssid';
+    nameEl.textContent = ssid;
+
+    const secEl = document.createElement('span');
+    secEl.className = 'ble-wifi-sec';
+    secEl.textContent = isSecured ? sec : 'Open Wi-Fi';
+
+    left.appendChild(nameEl);
+    left.appendChild(secEl);
+
+    const right = document.createElement('div');
+    right.className = 'ble-wifi-right';
+    if (isSecured) {
+      const lockBadge = document.createElement('span');
+      lockBadge.textContent = '\uD83D\uDD12';
+      lockBadge.setAttribute('aria-label', 'Secured');
+      right.appendChild(lockBadge);
+    }
+    right.appendChild(createSignalBars(signal));
+    const pctEl = document.createElement('span');
+    pctEl.textContent = `${signal}%`;
+    right.appendChild(pctEl);
+
+    btn.appendChild(left);
+    btn.appendChild(right);
+    btn.addEventListener('click', () => {
+      vibrateDevice(15);
+      state.ble.selectedSsid = ssid;
+      const ssidInp = $('ble-ssid-input');
+      const passInp = $('ble-pass-input');
+      if (ssidInp) ssidInp.value = ssid;
+      renderBleWifiList();
+      if (passInp && isSecured) passInp.focus();
+    });
+
+    list.appendChild(btn);
+  });
+}
+
+function showBleStep3Progress(title, sub) {
+  setBleStep(3);
+  const prog = $('ble-progress-view');
+  const succ = $('ble-success-view');
+  const fail = $('ble-failed-view');
+  if (prog) prog.classList.remove('hidden');
+  if (succ) succ.classList.add('hidden');
+  if (fail) fail.classList.add('hidden');
+
+  const t = $('ble-progress-title');
+  const s = $('ble-progress-sub');
+  if (t) t.textContent = title || 'Connecting Bot to Wi-Fi...';
+  if (s) s.textContent = sub || 'Waiting for Raspberry Pi to obtain an IP address...';
+}
+
+function showBleStep3Success(data) {
+  state.ble.lastResult = data;
+  setBleStep(3);
+  const prog = $('ble-progress-view');
+  const succ = $('ble-success-view');
+  const fail = $('ble-failed-view');
+  if (prog) prog.classList.add('hidden');
+  if (succ) succ.classList.remove('hidden');
+  if (fail) fail.classList.add('hidden');
+
+  const isAp = data.state === 'ap';
+  const ip = data.ip || (isAp ? '10.42.0.1' : '');
+  const ssid = data.ssid || (isAp ? 'AMRIL-Bot' : '--');
+  const dashUrl = data.dashboard_url || (ip ? `http://${ip}:8080` : DEFAULT_BOT_HOST);
+  const sshCmd = data.ssh || (ip ? `ssh amril@${ip}` : 'ssh amril@10.42.0.1');
+
+  const titleEl = $('ble-success-title');
+  const subEl = $('ble-success-sub');
+  if (titleEl) titleEl.textContent = isAp ? 'Bot Hotspot Active!' : 'Bot Connected to Wi-Fi!';
+  if (subEl) subEl.textContent = isAp ? 'Join AMRIL-Bot Wi-Fi on your phone' : 'Wi-Fi saved across reboots';
+
+  const resSsid = $('ble-res-ssid');
+  const resIp = $('ble-res-ip');
+  const resUrl = $('ble-res-url');
+  const resSsh = $('ble-res-ssh');
+  if (resSsid) resSsid.textContent = ssid;
+  if (resIp) resIp.textContent = ip || '--';
+  if (resUrl) resUrl.textContent = dashUrl;
+  if (resSsh) resSsh.textContent = sshCmd;
+
+  state.ble.lastResult = {
+    ...data,
+    ip,
+    ssid,
+    dashboard_url: dashUrl,
+    ssh: sshCmd
+  };
+}
+
+function showBleStep3Failed(errorMsg) {
+  setBleStep(3);
+  const prog = $('ble-progress-view');
+  const succ = $('ble-success-view');
+  const fail = $('ble-failed-view');
+  if (prog) prog.classList.add('hidden');
+  if (succ) succ.classList.add('hidden');
+  if (fail) fail.classList.remove('hidden');
+  const msgEl = $('ble-failed-msg');
+  if (msgEl) msgEl.textContent = errorMsg || 'Wi-Fi connection failed. Check SSID and password.';
+}
+
+function handlePiBleMessage(data) {
+  if (!data || typeof data !== 'object') return;
+  const st = data.state || '';
+
+  if (st === 'scan') {
+    state.ble.networks = Array.isArray(data.networks) ? data.networks : [];
+    renderBleWifiList();
+    return;
+  }
+
+  // Update "Pi Current Network" summary on Step 2 whenever status arrives
+  if (data.ssid || data.ip) {
+    const curCard = $('ble-pi-current');
+    const curVal = $('ble-pi-current-val');
+    if (curCard && curVal) {
+      const label = data.ssid ? `${data.ssid}${data.ip ? ` (${data.ip})` : ''}` : (data.ip || '--');
+      curVal.textContent = label;
+      curCard.classList.remove('hidden');
+    }
+  }
+
+  if (st === 'connecting') {
+    const target = data.ssid ? `"${data.ssid}"` : 'Wi-Fi';
+    showBleStep3Progress(`Connecting Bot to ${target}...`, 'Waiting for IP address from router...');
+  } else if (st === 'connected' || st === 'ap') {
+    // Only auto-advance to Step 3 success if we are actively provisioning (step 3)
+    if (state.ble.step === 3) {
+      vibrateDevice(40);
+      showBleStep3Success(data);
+    }
+  } else if (st === 'failed') {
+    vibrateDevice(80);
+    showBleStep3Failed(data.error || 'Failed to connect to Wi-Fi');
+  }
+}
+
+window.onBleEvent = function onBleEvent(rawEvent) {
+  let evt = rawEvent;
+  if (typeof rawEvent === 'string') {
+    try {
+      evt = JSON.parse(rawEvent);
+    } catch (_) {
+      return;
+    }
+  }
+  if (!evt || typeof evt !== 'object') return;
+
+  // Support direct Pi JSON messages defensively
+  if (!evt.type && evt.state) {
+    handlePiBleMessage(evt);
+    return;
+  }
+
+  const subtitle = $('ble-conn-subtitle');
+  switch (evt.type) {
+    case 'scan_started':
+      state.ble.scanning = true;
+      updateBleScanButton();
+      break;
+
+    case 'scan_stopped':
+      state.ble.scanning = false;
+      updateBleScanButton();
+      break;
+
+    case 'device_found': {
+      const addr = evt.address || '';
+      if (!addr) break;
+      const existing = state.ble.devices.find((d) => d.address === addr);
+      if (existing) {
+        existing.rssi = evt.rssi;
+        if (evt.name) existing.name = evt.name;
+      } else {
+        state.ble.devices.push({
+          name: evt.name || 'AMRIL-Setup',
+          address: addr,
+          rssi: evt.rssi
+        });
+      }
+      renderBleDevices();
+      // Auto-connect if this is the first AMRIL-Setup device found
+      if (state.ble.autoConnectArmed && !state.ble.connectingAddress && !state.ble.connected) {
+        connectBleDevice(addr);
+      }
+      break;
+    }
+
+    case 'connecting':
+      state.ble.connectingAddress = evt.address || state.ble.connectingAddress;
+      if (subtitle) subtitle.textContent = 'Connecting via Bluetooth...';
+      updateBleScanButton();
+      renderBleDevices();
+      break;
+
+    case 'connected':
+      state.ble.connected = true;
+      state.ble.scanning = false;
+      state.ble.connectingAddress = '';
+      state.ble.connectedName = evt.name || 'AMRIL-Setup';
+      if (subtitle) subtitle.textContent = `Paired with ${state.ble.connectedName}`;
+      setBleError('');
+      vibrateDevice(25);
+      setBleStep(2);
+      requestBleWifiAndStatus();
+      break;
+
+    case 'disconnected':
+      state.ble.connected = false;
+      state.ble.connectingAddress = '';
+      if (subtitle) subtitle.textContent = 'Bluetooth disconnected';
+      if (state.ble.open && state.ble.step === 2) {
+        setBleStep(1);
+        setBleError('Bluetooth disconnected. Tap scan to reconnect.');
+      }
+      break;
+
+    case 'message':
+      handlePiBleMessage(evt.data);
+      break;
+
+    case 'error':
+      state.ble.scanning = false;
+      state.ble.connectingAddress = '';
+      updateBleScanButton();
+      renderBleDevices();
+      setBleError(evt.message || 'Bluetooth error');
+      break;
+
+    default:
+      break;
+  }
+};
+
+function setupBleProvisioningUI() {
+  const openBtns = [$('btn-ble-header'), $('btn-ble-offline'), $('btn-ble-settings')].filter(Boolean);
+  openBtns.forEach((btn) => btn.addEventListener('click', openBleModal));
+
+  const btnClose = $('btn-ble-close');
+  if (btnClose) btnClose.addEventListener('click', closeBleModal);
+
+  const modal = $('ble-modal');
+  if (modal) {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeBleModal();
+    });
+  }
+
+  const btnScan = $('btn-ble-scan');
+  if (btnScan) btnScan.addEventListener('click', startBleScan);
+
+  const btnRescanWifi = $('btn-ble-rescan-wifi');
+  if (btnRescanWifi) {
+    btnRescanWifi.addEventListener('click', () => {
+      vibrateDevice(15);
+      state.ble.networks = [];
+      requestBleWifiAndStatus();
+    });
+  }
+
+  // Show/hide password toggle
+  const btnTogglePass = $('btn-ble-toggle-pass');
+  const passInput = $('ble-pass-input');
+  const eyeOpen = $('icon-eye-open');
+  const eyeClosed = $('icon-eye-closed');
+  if (btnTogglePass && passInput) {
+    btnTogglePass.addEventListener('click', () => {
+      const showing = passInput.type === 'text';
+      passInput.type = showing ? 'password' : 'text';
+      if (eyeOpen) eyeOpen.classList.toggle('hidden', !showing);
+      if (eyeClosed) eyeClosed.classList.toggle('hidden', showing);
+      btnTogglePass.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+    });
+  }
+
+  // Connect Bot to Wi-Fi
+  const btnConnectWifi = $('btn-ble-connect-wifi');
+  if (btnConnectWifi) {
+    btnConnectWifi.addEventListener('click', () => {
+      setBleError('');
+      const ssidInp = $('ble-ssid-input');
+      const ssid = ssidInp ? ssidInp.value.trim() : '';
+      const pass = passInput ? passInput.value : '';
+      if (!ssid) {
+        setBleError('Please select or enter a Wi-Fi SSID.');
+        return;
+      }
+      if (!hasBleBridge()) {
+        setBleError('Bluetooth bridge unavailable.');
+        return;
+      }
+      vibrateDevice(25);
+      showBleStep3Progress(`Connecting Bot to "${ssid}"...`, 'Sending Wi-Fi credentials over Bluetooth...');
+      try {
+        window.AndroidBridge.bleProvisionWifi(ssid, pass);
+      } catch (err) {
+        showBleStep3Failed((err && err.message) || 'Failed to send Wi-Fi credentials');
+      }
+    });
+  }
+
+  // Switch to Bot Hotspot
+  const btnHotspot = $('btn-ble-hotspot');
+  if (btnHotspot) {
+    btnHotspot.addEventListener('click', () => {
+      if (!hasBleBridge()) {
+        setBleError('Bluetooth bridge unavailable.');
+        return;
+      }
+      vibrateDevice(20);
+      showBleStep3Progress('Switching to AMRIL-Bot Hotspot...', 'Activating standalone Wi-Fi AP (10.42.0.1)...');
+      try {
+        window.AndroidBridge.bleSwitchHotspot();
+      } catch (err) {
+        showBleStep3Failed((err && err.message) || 'Failed to switch to hotspot');
+      }
+    });
+  }
+
+  // Copy SSH command
+  const btnCopySsh = $('btn-ble-copy-ssh');
+  if (btnCopySsh) {
+    btnCopySsh.addEventListener('click', async () => {
+      const sshText = (state.ble.lastResult && state.ble.lastResult.ssh) || ($('ble-res-ssh') && $('ble-res-ssh').textContent) || '';
+      if (!sshText) return;
+      vibrateDevice(15);
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.copyToClipboard === 'function') {
+          window.AndroidBridge.copyToClipboard(sshText);
+          showToast('Copied SSH command');
+          return;
+        }
+      } catch (_) {}
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(sshText);
+          showToast('Copied SSH command');
+          return;
+        }
+      } catch (_) {}
+      showToast(sshText);
+    });
+  }
+
+  // Connect App to Bot Now
+  const btnApplyBot = $('btn-ble-apply-bot');
+  if (btnApplyBot) {
+    btnApplyBot.addEventListener('click', () => {
+      vibrateDevice(25);
+      const url = (state.ble.lastResult && state.ble.lastResult.dashboard_url) || DEFAULT_BOT_HOST;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.bleDisconnect === 'function') {
+          window.AndroidBridge.bleDisconnect();
+        }
+      } catch (_) {}
+      state.ble.connected = false;
+      closeBleModal();
+      saveBaseUrl(url);
+    });
+  }
+
+  // Back / Retry buttons on Step 3
+  const backToWifi = () => {
+    setBleError('');
+    setBleStep(2);
+    requestBleWifiAndStatus();
+  };
+  const btnBackWifi = $('btn-ble-back-wifi');
+  if (btnBackWifi) btnBackWifi.addEventListener('click', backToWifi);
+  const btnRetryWifi = $('btn-ble-retry-wifi');
+  if (btnRetryWifi) btnRetryWifi.addEventListener('click', backToWifi);
 }
 
 // -----------------------------------------------------------------

@@ -134,6 +134,65 @@ body {
   cursor: pointer;
 }
 
+.icon-badge-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(37, 99, 235, 0.24);
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.icon-badge-btn:active {
+  transform: scale(0.95);
+  background: rgba(37, 99, 235, 0.45);
+}
+
+/* Offline Banner */
+.offline-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(30, 58, 138, 0.34);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.35);
+  z-index: 28;
+}
+
+.offline-banner-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #bfdbfe;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-ble-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.btn-ble {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+}
+
 .conn-badge {
   display: inline-flex;
   align-items: center;
@@ -1017,4 +1076,344 @@ body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   z-index: 60;
   text-align: center;
+}
+
+/* Bluetooth (BLE) Provisioning Guided Modal */
+.ble-sheet {
+  max-width: 420px;
+  max-height: 88dvh;
+  max-height: 88vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ble-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ble-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ble-icon-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.25);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ble-subtitle {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ble-close-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ble-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+}
+
+.ble-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.ble-step span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ble-step.active {
+  color: var(--text-primary);
+}
+
+.ble-step.active span {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.ble-step.done {
+  color: #86efac;
+}
+
+.ble-step.done span {
+  background: var(--success-strong);
+  color: #ffffff;
+}
+
+.ble-step-sep {
+  flex: 1 1 auto;
+  height: 2px;
+  background: var(--bg-elevated);
+}
+
+.ble-error-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.48);
+  color: #fecaca;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ble-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ble-status-line {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.ble-current-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-size: 12px;
+}
+
+.ble-current-label {
+  color: var(--text-secondary);
+}
+
+.ble-wifi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ble-wifi-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ble-wifi-item.selected {
+  border-color: var(--accent);
+  background: rgba(2, 132, 199, 0.16);
+}
+
+.ble-wifi-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ble-wifi-ssid {
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ble-wifi-sec {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ble-wifi-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sig-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.sig-bar {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--bg-elevated);
+}
+
+.sig-bar.on {
+  background: var(--success);
+}
+
+.pass-input-wrap {
+  display: flex;
+  gap: 6px;
+}
+
+.pass-toggle-btn {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ble-progress-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 10px;
+  text-align: center;
+}
+
+.ble-spinner {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.25);
+  border-top-color: var(--accent);
+  animation: ble-spin 0.85s linear infinite;
+}
+
+@keyframes ble-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ble-success-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ble-success-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ble-check-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--success-strong);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ble-success-title {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: #86efac;
+}
+
+.ble-ssh-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  border: 1px solid var(--border-strong);
+}
+
+.ble-ssh-code {
+  font-family: ui-monospace, "Roboto Mono", monospace;
+  font-size: 13px;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ble-failed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  text-align: center;
+}
+
+.ble-failed-title {
+  font-size: 16px;
+  color: #fca5a5;
 }

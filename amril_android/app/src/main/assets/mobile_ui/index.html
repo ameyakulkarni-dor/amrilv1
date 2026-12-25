@@ -28,6 +28,11 @@
         <button id="btn-fault-pill" type="button" class="status-pill pill-danger hidden" title="Clear latched fault">
           FAULT &middot; CLEAR
         </button>
+        <button id="btn-ble-header" type="button" class="icon-badge-btn" aria-label="Bluetooth Wi-Fi Setup" title="Bluetooth Wi-Fi Setup">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+          </svg>
+        </button>
         <button id="btn-conn-badge" type="button" class="conn-badge conn-offline" title="Tap to change Bot IP">
           <span class="conn-dot"></span>
           <span class="conn-text-wrap">
@@ -45,6 +50,17 @@
           <rect x="4" y="4" width="16" height="16" rx="3"/>
         </svg>
         <span>EMERGENCY STOP</span>
+      </button>
+    </div>
+
+    <!-- Offline / Disconnected Banner with Bluetooth Wi-Fi Setup CTA -->
+    <div id="offline-banner" class="offline-banner">
+      <span class="offline-banner-text">Rover offline &mdash; configure Wi-Fi via Bluetooth</span>
+      <button id="btn-ble-offline" type="button" class="btn-mini btn-ble-cta">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+        </svg>
+        <span>Bluetooth Wi-Fi Setup</span>
       </button>
     </div>
 
@@ -307,6 +323,13 @@
             </div>
           </div>
 
+          <button id="btn-ble-settings" type="button" class="btn btn-ble btn-full">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+            </svg>
+            <span>Bluetooth Wi-Fi Setup</span>
+          </button>
+
           <button id="btn-open-wifi" type="button" class="btn btn-primary btn-full">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
@@ -388,6 +411,155 @@
       <div class="modal-actions">
         <button id="btn-modal-cancel" type="button" class="btn btn-ghost-outline">Cancel</button>
         <button id="btn-modal-save" type="button" class="btn btn-primary">Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bluetooth (BLE) Wi-Fi Provisioning Guided Modal -->
+  <div id="ble-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ble-modal-title">
+    <div class="modal-sheet ble-sheet">
+      <div class="ble-modal-header">
+        <div class="ble-title-wrap">
+          <span class="ble-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+            </svg>
+          </span>
+          <div>
+            <h2 id="ble-modal-title" class="modal-title">Bluetooth Wi-Fi Setup</h2>
+            <span id="ble-conn-subtitle" class="ble-subtitle">Pair with AMRIL-Setup to configure Wi-Fi</span>
+          </div>
+        </div>
+        <button id="btn-ble-close" type="button" class="ble-close-btn" aria-label="Close Bluetooth setup">&times;</button>
+      </div>
+
+      <!-- 3-Step Indicator -->
+      <div class="ble-steps" id="ble-steps">
+        <div class="ble-step active" data-ble-step="1"><span>1</span> Pair</div>
+        <div class="ble-step-sep"></div>
+        <div class="ble-step" data-ble-step="2"><span>2</span> Wi-Fi</div>
+        <div class="ble-step-sep"></div>
+        <div class="ble-step" data-ble-step="3"><span>3</span> Ready</div>
+      </div>
+
+      <!-- Inline Error Box -->
+      <div id="ble-error-box" class="ble-error-box hidden"></div>
+
+      <!-- STEP 1: Scan & Connect to AMRIL-Setup -->
+      <div id="ble-step-1" class="ble-pane">
+        <p class="modal-desc">Power on your Raspberry Pi and tap scan. The app will automatically connect when <strong>AMRIL-Setup</strong> is found.</p>
+        <button id="btn-ble-scan" type="button" class="btn btn-ble btn-full">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+          </svg>
+          <span id="btn-ble-scan-label">Scan for AMRIL-Setup (Bluetooth)</span>
+        </button>
+        <div id="ble-scan-status" class="ble-status-line hidden">Scanning for AMRIL-Setup...</div>
+        <div id="ble-device-list" class="item-list"></div>
+      </div>
+
+      <!-- STEP 2: Pick Wi-Fi / Enter Credentials -->
+      <div id="ble-step-2" class="ble-pane hidden">
+        <div id="ble-pi-current" class="ble-current-card hidden">
+          <span class="ble-current-label">Pi Current Network</span>
+          <strong id="ble-pi-current-val">--</strong>
+        </div>
+
+        <div class="card-row-between">
+          <span class="field-label">Nearby Wi-Fi Networks</span>
+          <button id="btn-ble-rescan-wifi" type="button" class="btn-mini btn-ghost">Rescan Wi-Fi</button>
+        </div>
+        <div id="ble-wifi-list" class="ble-wifi-list">
+          <div class="empty-state">Scanning Wi-Fi on Raspberry Pi...</div>
+        </div>
+
+        <div class="field-group">
+          <label for="ble-ssid-input" class="field-label">Wi-Fi SSID</label>
+          <input id="ble-ssid-input" type="text" class="text-input" placeholder="Select above or type Wi-Fi name" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+
+        <div class="field-group">
+          <label for="ble-pass-input" class="field-label">Wi-Fi Password (leave blank for open Wi-Fi)</label>
+          <div class="pass-input-wrap">
+            <input id="ble-pass-input" type="password" class="text-input" placeholder="Wi-Fi password" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button id="btn-ble-toggle-pass" type="button" class="pass-toggle-btn" aria-label="Show password" title="Show or hide password">
+              <svg id="icon-eye-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <svg id="icon-eye-closed" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                <line x1="1" y1="1" x2="23" y2="23"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button id="btn-ble-connect-wifi" type="button" class="btn btn-success btn-full">
+          Connect Bot to Wi-Fi
+        </button>
+        <button id="btn-ble-hotspot" type="button" class="btn btn-ghost-outline btn-full">
+          Switch to Bot Hotspot (AMRIL-Bot)
+        </button>
+      </div>
+
+      <!-- STEP 3: Connecting Progress / Connected Success Card -->
+      <div id="ble-step-3" class="ble-pane hidden">
+        <div id="ble-progress-view" class="ble-progress-box">
+          <div class="ble-spinner" aria-hidden="true"></div>
+          <strong id="ble-progress-title">Connecting Bot to Wi-Fi...</strong>
+          <p id="ble-progress-sub" class="modal-desc">Waiting for Raspberry Pi to obtain an IP address...</p>
+        </div>
+
+        <div id="ble-success-view" class="ble-success-card hidden">
+          <div class="ble-success-header">
+            <span class="ble-check-circle" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </span>
+            <div>
+              <strong id="ble-success-title" class="ble-success-title">Bot Connected!</strong>
+              <span id="ble-success-sub" class="ble-subtitle">Saved across reboots</span>
+            </div>
+          </div>
+
+          <div class="wifi-info-box">
+            <div class="wifi-row">
+              <span class="wifi-key">Wi-Fi SSID</span>
+              <strong id="ble-res-ssid" class="wifi-val">--</strong>
+            </div>
+            <div class="wifi-row">
+              <span class="wifi-key">Pi IP Address</span>
+              <strong id="ble-res-ip" class="wifi-val">--</strong>
+            </div>
+            <div class="wifi-row">
+              <span class="wifi-key">Dashboard URL</span>
+              <strong id="ble-res-url" class="wifi-val">--</strong>
+            </div>
+          </div>
+
+          <div class="ble-ssh-box">
+            <code id="ble-res-ssh" class="ble-ssh-code">ssh amril@10.42.0.1</code>
+            <button id="btn-ble-copy-ssh" type="button" class="btn-mini btn-accent">Copy</button>
+          </div>
+
+          <button id="btn-ble-apply-bot" type="button" class="btn btn-success btn-full">
+            Connect App to Bot Now
+          </button>
+          <button id="btn-ble-back-wifi" type="button" class="btn btn-ghost-outline btn-full">
+            Change Wi-Fi Network
+          </button>
+        </div>
+
+        <div id="ble-failed-view" class="ble-failed-box hidden">
+          <strong class="ble-failed-title">Connection Failed</strong>
+          <p id="ble-failed-msg" class="modal-desc">Could not connect to Wi-Fi.</p>
+          <button id="btn-ble-retry-wifi" type="button" class="btn btn-primary btn-full">
+            Try Another Wi-Fi
+          </button>
+        </div>
       </div>
     </div>
   </div>

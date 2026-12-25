@@ -1,8 +1,12 @@
 package com.amril.rover
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
@@ -27,23 +31,51 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var bleProvisioner: BleProvisioner
     private var connectivityManager: ConnectivityManager? = null
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
     private var boundWifiNetwork: Network? = null
     private var lastBackPressMs: Long = 0L
+    private var pendingBleAction: (() -> Unit)? = null
+
+    private val blePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val allGranted = results.values.all { it }
+            val action = pendingBleAction
+            pendingBleAction = null
+            if (allGranted) {
+                action?.invoke()
+            } else {
+                dispatchBleEvent(
+                    JSONObject().apply {
+                        put("type", "error")
+                        put(
+                            "message",
+                            "Bluetooth permission denied. Allow Nearby Devices / Location permission to scan for AMRIL-Setup."
+                        )
+                    }
+                )
+            }
+        }
 
     companion object {
         private const val MOBILE_UI_URL = "file:///android_asset/mobile_ui/index.html"
         private const val DARK_BG_COLOR = "#0B1120"
         private const val BACK_EXIT_WINDOW_MS = 2000L
+        private const val PREFS_NAME = "amril_prefs"
+        private const val KEY_BOT_BASE_URL = "bot_base_url"
+        private const val CAPTIVE_AP_IP = "10.42.0.1"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -54,7 +86,15 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        bindToRobotWifi()
+        bleProvisioner = BleProvisioner(this) { event ->
+            dispatchBleEvent(event)
+        }
+
+        // Only force-bind to no-internet Wi-Fi AP when targeting the default standalone AP IP
+        val savedUrl = readSavedBotUrl()
+        if (savedUrl.isEmpty() || savedUrl.contains(CAPTIVE_AP_IP)) {
+            bindToRobotWifi()
+        }
 
         webView = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -77,8 +117,8 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Re-ensure Wi-Fi process binding when resumed via amril://open deep link
-        if (wifiNetworkCallback == null) {
+        val savedUrl = readSavedBotUrl()
+        if ((savedUrl.isEmpty() || savedUrl.contains(CAPTIVE_AP_IP)) && wifiNetworkCallback == null) {
             bindToRobotWifi()
         }
     }
@@ -135,6 +175,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dispatchBleEvent(event: JSONObject) {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                val js = "window.onBleEvent && window.onBleEvent(${event});"
+                webView.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    private fun requiredBlePermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    private fun hasBlePermissions(): Boolean {
+        return requiredBlePermissions().all { perm ->
+            ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun runWithBlePermissions(action: () -> Unit) {
+        runOnUiThread {
+            if (hasBlePermissions()) {
+                action()
+            } else {
+                pendingBleAction = action
+                blePermissionLauncher.launch(requiredBlePermissions())
+            }
+        }
+    }
+
+    private fun readSavedBotUrl(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_BOT_BASE_URL, "")?.trim() ?: ""
+    }
+
     /**
      * Requests a Wi-Fi network without requiring NET_CAPABILITY_INTERNET and binds
      * this app process to it. This ensures HTTP traffic to 10.42.0.1:8080 routes over
@@ -142,6 +224,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun bindToRobotWifi() {
         val cm = connectivityManager ?: return
+        if (wifiNetworkCallback != null) return
+
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -236,6 +320,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::bleProvisioner.isInitialized) {
+            bleProvisioner.release()
+        }
         unbindFromRobotWifi()
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("AndroidBridge")
@@ -315,5 +402,111 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
+
+        // === BLE Wi-Fi Provisioning Bridge ===
+
+        @JavascriptInterface
+        fun bleScanBot() {
+            runWithBlePermissions {
+                bleProvisioner.startScan()
+            }
+        }
+
+        @JavascriptInterface
+        fun bleStopScan() {
+            runOnUiThread {
+                bleProvisioner.stopScan()
+            }
+        }
+
+        @JavascriptInterface
+        fun bleConnect(address: String) {
+            runWithBlePermissions {
+                bleProvisioner.connect(address)
+            }
+        }
+
+        @JavascriptInterface
+        fun bleDisconnect() {
+            runOnUiThread {
+                bleProvisioner.disconnect()
+            }
+        }
+
+        @JavascriptInterface
+        fun bleScanWifi() {
+            runOnUiThread {
+                val cmd = JSONObject().put("cmd", "scan").toString()
+                bleProvisioner.sendJson(cmd)
+            }
+        }
+
+        @JavascriptInterface
+        fun bleProvisionWifi(ssid: String, pass: String) {
+            runOnUiThread {
+                val cmd = JSONObject().apply {
+                    put("cmd", "wifi")
+                    put("ssid", ssid)
+                    put("pass", pass)
+                }.toString()
+                bleProvisioner.sendJson(cmd)
+            }
+        }
+
+        @JavascriptInterface
+        fun bleRequestStatus() {
+            runOnUiThread {
+                val cmd = JSONObject().put("cmd", "status").toString()
+                bleProvisioner.sendJson(cmd)
+            }
+        }
+
+        @JavascriptInterface
+        fun bleSwitchHotspot() {
+            runOnUiThread {
+                val cmd = JSONObject().put("cmd", "hotspot").toString()
+                bleProvisioner.sendJson(cmd)
+            }
+        }
+
+        // === Persistent Bot URL & Clipboard ===
+
+        @JavascriptInterface
+        fun getSavedBotUrl(): String {
+            return readSavedBotUrl()
+        }
+
+        @JavascriptInterface
+        fun setBotBaseUrl(url: String) {
+            val cleaned = url.trim().trimEnd('/')
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_BOT_BASE_URL, cleaned)
+                .apply()
+
+            runOnUiThread {
+                if (cleaned.isNotEmpty() && !cleaned.contains(CAPTIVE_AP_IP)) {
+                    // Unbind captive-AP process network so normal Wi-Fi routing works seamlessly
+                    unbindFromRobotWifi()
+                } else {
+                    bindToRobotWifi()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun copyToClipboard(text: String) {
+            runOnUiThread {
+                try {
+                    val clipboard =
+                        getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("AMRIL", text))
+                    Toast.makeText(this@MainActivity, "Copied to clipboard", Toast.LENGTH_SHORT)
+                        .show()
+                } catch (_: Exception) {
+                    // Ignore clipboard errors
+                }
+            }
+        }
     }
 }

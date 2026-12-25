@@ -1,0 +1,19 @@
+[Unit]
+Description=AMRIL V1.2 Bluetooth (BLE) Wi-Fi Provisioning Service
+After=bluetooth.target NetworkManager.service
+Wants=bluetooth.target NetworkManager.service
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/default/amril-v1_2
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStartPre=-/usr/bin/bluetoothctl power on
+ExecStart=/usr/bin/python3 /home/amril/amrilv1_repo/amr_base_v1_2/setup_pi/amril_ble_prov.py
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
