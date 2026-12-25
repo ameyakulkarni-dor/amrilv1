@@ -30,10 +30,15 @@ if [ "${#PASS}" -lt 8 ]; then
   exit 1
 fi
 
-echo "=== 1. Installing NetworkManager, dnsmasq-base & avahi-daemon ==="
-apt-get update -qq
-apt-get install -y network-manager dnsmasq-base avahi-daemon
+echo "=== 1. Checking NetworkManager, dnsmasq-base & avahi-daemon ==="
+if ! command -v nmcli >/dev/null 2>&1 || ! dpkg -s dnsmasq-base avahi-daemon >/dev/null 2>&1; then
+  apt-get update -qq
+  apt-get install -y network-manager dnsmasq-base avahi-daemon
+else
+  echo "Already installed: network-manager, dnsmasq-base, avahi-daemon"
+fi
 
+rfkill unblock wifi 2>/dev/null || true
 systemctl enable --now NetworkManager
 systemctl enable --now avahi-daemon
 
@@ -56,10 +61,10 @@ nmcli connection add \
   ifname "$IFACE" \
   con-name "$CON_NAME" \
   autoconnect yes \
-  autoconnect-priority 100 \
   ssid "$SSID"
 
 nmcli connection modify "$CON_NAME" \
+  connection.autoconnect-priority 100 \
   802-11-wireless.mode ap \
   802-11-wireless.band bg \
   802-11-wireless.channel 6 \
@@ -67,9 +72,13 @@ nmcli connection modify "$CON_NAME" \
   ipv4.addresses "$STATIC_IP" \
   ipv6.method ignore \
   wifi-sec.key-mgmt wpa-psk \
+  wifi-sec.proto rsn \
+  wifi-sec.pairwise ccmp \
+  wifi-sec.group ccmp \
   wifi-sec.psk "$PASS"
 
 echo "=== 4. Bringing up $SSID hotspot ==="
+echo "(Note: if you are connected over Wi-Fi SSH, SSH will disconnect now as wlan0 switches to AP mode.)"
 nmcli connection up "$CON_NAME"
 
 echo ""
