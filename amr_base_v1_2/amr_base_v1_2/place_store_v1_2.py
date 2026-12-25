@@ -448,26 +448,38 @@ def load_saved_map_preview(map_name, base_dir=DEFAULT_MAP_DIR):
             ox, oy = 0.0, 0.0
 
         ext = os.path.splitext(img_path)[1].lower()
+        data_uri = None
+        width = height = 0
         if HAS_PIL:
-            with Image.open(img_path) as img:
-                gray = img.convert('L')
-                width, height = gray.size
-                buf = io.BytesIO()
-                gray.save(buf, format='PNG', compress_level=1)
-                data_uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
-        elif ext == '.png':
-            with open(img_path, 'rb') as f:
-                raw = f.read()
-            width, height = _read_png_dimensions(raw)
-            data_uri = 'data:image/png;base64,' + base64.b64encode(raw).decode('ascii')
-        elif ext == '.pgm':
-            with open(img_path, 'rb') as f:
-                raw = f.read()
-            width, height, pixels = _read_pgm(raw)
-            bmp_bytes = _grayscale_top_down_to_bmp(width, height, pixels)
-            data_uri = 'data:image/bmp;base64,' + base64.b64encode(bmp_bytes).decode('ascii')
-        else:
-            return None, None
+            try:
+                with Image.open(img_path) as img:
+                    gray = img.convert('L')
+                    width, height = gray.size
+                    buf = io.BytesIO()
+                    gray.save(buf, format='PNG', compress_level=1)
+                    data_uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+            except Exception:
+                data_uri = None
+        if data_uri is None:
+            if ext == '.png':
+                with open(img_path, 'rb') as f:
+                    raw = f.read()
+                width, height = _read_png_dimensions(raw)
+                data_uri = 'data:image/png;base64,' + base64.b64encode(raw).decode('ascii')
+            elif ext == '.pgm':
+                with open(img_path, 'rb') as f:
+                    raw = f.read()
+                width, height, pixels = _read_pgm(raw)
+                if HAS_PIL:
+                    img = Image.frombytes('L', (width, height), pixels)
+                    buf = io.BytesIO()
+                    img.save(buf, format='PNG', compress_level=1)
+                    data_uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+                else:
+                    bmp_bytes = _grayscale_top_down_to_bmp(width, height, pixels)
+                    data_uri = 'data:image/bmp;base64,' + base64.b64encode(bmp_bytes).decode('ascii')
+            else:
+                return None, None
 
         meta = {
             'width': int(width),
